@@ -1,8 +1,8 @@
 """ntfy.sh Alert Notifier & SQLite `alert_history` Logger.
 
-Evaluates a selected indie genre for:
+Evaluates a selected Indie genre for:
 1. High-satisfaction hit competitors (>= 85% positive reviews & >= 500 reviews)
-2. Genre saturation threshold breach (total indie games >= threshold)
+2. Genre saturation threshold breach (total Indie games >= threshold)
 
 Sends a POST notification to `https://ntfy.sh/{topic}` and persists the result
 to SQLite `alert_history`.
@@ -90,7 +90,7 @@ def evaluate_and_send_alert(
     """Evaluate genre competitors & saturation, POST alert to ntfy.sh, and log to SQLite."""
     clean_topic = topic.strip().strip("/")
     if not clean_topic:
-        raise ValueError("ntfy.sh topic adı boş olamaz.")
+        raise ValueError("ntfy.sh topic name cannot be empty.")
 
     metrics = read_genre_alert_metrics(
         parquet_path=parquet_path,
@@ -120,17 +120,17 @@ def evaluate_and_send_alert(
         tags = "information_source,video_game"
 
     top_names = ", ".join(
-        f"{c['name']} (${c['base_price']:.2f}, %{c['positive_ratio']:.1f}, {c['total_reviews']:,} inc.)"
+        f"{c['name']} (${c['base_price']:.2f}, {c['positive_ratio']:.1f}%, {c['total_reviews']:,} rev.)"
         for c in metrics["top_competitors"][:3]
     )
 
     message = (
-        f"[Indie Karar Destek] Tür: {genre}\n"
-        f"- Toplam Indie Oyun: {metrics['genre_total_count']:,} (Eşik: {saturation_threshold:,})\n"
-        f"- {metrics['recent_year']} Çıkışları: {metrics['recent_year_releases']:,} (YoY: %{metrics['yoy_growth_pct']:+.1f})\n"
-        f"- Medyan Ücretli Liste Fiyatı: ${metrics['median_base_price']:.2f}\n"
-        f"- Yüksek Memnuniyetli Rakip (>={min_competitor_positive:.0f}% & >={min_competitor_reviews} inc.): {metrics['competitor_count']:,}\n"
-        f"- Öne Çıkan Rakipler: {top_names or 'Yok'}"
+        f"[Indie Decision Support] Genre: {genre}\n"
+        f"- Total Indie Games: {metrics['genre_total_count']:,} (Threshold: {saturation_threshold:,})\n"
+        f"- {metrics['recent_year']} Releases: {metrics['recent_year_releases']:,} (YoY: {metrics['yoy_growth_pct']:+.1f}%)\n"
+        f"- Median Paid List Price: ${metrics['median_base_price']:.2f}\n"
+        f"- High-Satisfaction Competitors (>={min_competitor_positive:.0f}% & >={min_competitor_reviews} rev.): {metrics['competitor_count']:,}\n"
+        f"- Notable Competitors: {top_names or 'None'}"
     )
 
     url = f"https://ntfy.sh/{clean_topic}"

@@ -12,7 +12,7 @@
     "hltb_duplicate_rows": 0,
     "clean_rows": 144979,
     "clean_cols": 78,
-    "clean_mem_mb": 100.75,
+    "clean_mem_mb": 100.65,
     "steam_quarantine_rows": 10390,
     "hltb_quarantine_rows": 115083,
     "hltb_unique_rows": 51671,
@@ -43,6 +43,6 @@
     "cleaning_audit_log": 18,
     "alert_history": 0
   },
-  "parquet_file_bytes": 20925241,
+  "parquet_file_bytes": 20925190,
   "db_file_bytes": 128700416
 }

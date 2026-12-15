@@ -24,7 +24,7 @@ from src.pipeline.cleaner import DEFAULT_STEAM_PATH, PROJECT_ROOT
 from src.pipeline.storage import DEFAULT_PARQUET_PATH
 
 PRICE_BAND_ORDER = [
-    "Ücretsiz ($0)",
+    "Free ($0)",
     "$0.01–$4.99",
     "$5–$9.99",
     "$10–$14.99",
@@ -58,7 +58,6 @@ def get_filter_options(parquet_path: str | Path = DEFAULT_PARQUET_PATH) -> dict[
         .str.strip()
     )
     genres_vc = genres_exploded.loc[genres_exploded != ""].value_counts()
-    # Exclude generic 'Indie' from sub-genre comparison if desired, keep it available too
     genres_list = genres_vc.index.tolist()
 
     present_bands = set(df["price_band"].dropna().astype("string").unique().tolist())
@@ -112,9 +111,8 @@ def read_genre_saturation(
     agg["success_rate_pct"] = (agg["hit_games"] / agg["total_games"]) * 100.0
     agg["hits_per_100"] = agg["success_rate_pct"]
     agg["rate_label"] = (
-        "%"
-        + agg["success_rate_pct"].round(2).astype("string")
-        + " ("
+        agg["success_rate_pct"].round(2).astype("string")
+        + "% ("
         + agg["hit_games"].astype("string")
         + "/"
         + agg["total_games"].astype("string")
@@ -164,7 +162,7 @@ def read_price_vs_playtime(
     df = _ensure_string_app_id(df)
     df = df.loc[df["hltb_main_story"].notna() & (df["hltb_main_story"] > 0.0)].copy()
 
-    if genre and genre != "Tüm Indie Türleri":
+    if genre and genre != "All Indie Genres":
         pat = rf"(?:^|,)\s*{re.escape(genre)}\s*(?:,|$)"
         df = df.loc[df["genres"].fillna("").astype("string").str.contains(pat, regex=True)].copy()
 
@@ -183,7 +181,7 @@ def read_promised_vs_actual_playtime(
     price_bands: list[str] | None = None,
     exclude_outliers: bool = False,
 ) -> pd.DataFrame:
-    """Selective Parquet read comparing HLTB (Promised) vs Steam (Actual) Median & Mean by Price Band."""
+    """Selective Parquet read comparing HLTB (Promised) vs. Steam (Actual) Median & Mean by Price Band."""
     filters: list[tuple[str, str, Any]] = [
         ("is_indie", "==", True),
         ("hltb_main_story_polled", ">=", float(min_polled)),
@@ -212,7 +210,7 @@ def read_promised_vs_actual_playtime(
     df = _ensure_string_app_id(df)
     df = df.loc[df["hltb_main_story"].notna() & df["steam_median_playtime_hours"].notna()].copy()
 
-    if genre and genre != "Tüm Indie Türleri":
+    if genre and genre != "All Indie Genres":
         pat = rf"(?:^|,)\s*{re.escape(genre)}\s*(?:,|$)"
         df = df.loc[df["genres"].fillna("").astype("string").str.contains(pat, regex=True)].copy()
 
@@ -265,7 +263,7 @@ def read_monthly_release_trend(
         filters=filters,
     )
     df = _ensure_string_app_id(df)
-    if genre and genre != "Tüm Indie Türleri":
+    if genre and genre != "All Indie Genres":
         pat = rf"(?:^|,)\s*{re.escape(genre)}\s*(?:,|$)"
         df = df.loc[df["genres"].fillna("").astype("string").str.contains(pat, regex=True)].copy()
 
@@ -355,7 +353,7 @@ def read_indie_distribution_stats(
         columns=["genres", "base_price", "total_reviews", "owners_mid"],
         filters=filters,
     )
-    if genre and genre != "Tüm Indie Türleri":
+    if genre and genre != "All Indie Genres":
         pat = rf"(?:^|,)\s*{re.escape(genre)}\s*(?:,|$)"
         df = df.loc[df["genres"].fillna("").astype("string").str.contains(pat, regex=True)].copy()
 
@@ -386,7 +384,7 @@ def benchmark_csv_vs_parquet(
     raw_csv_path: str | Path = DEFAULT_STEAM_PATH,
     parquet_path: str | Path = DEFAULT_PARQUET_PATH,
 ) -> pd.DataFrame:
-    """Benchmark read latency (ms) and memory footprint (MB): Raw CSV vs Full Parquet vs Selective Parquet."""
+    """Benchmark read latency (ms) and memory footprint (MB): Raw CSV vs. Full Parquet vs. Selective Parquet."""
     raw_csv_path = Path(raw_csv_path)
     parquet_path = Path(parquet_path)
 
@@ -426,7 +424,7 @@ def benchmark_csv_vs_parquet(
     bench = pd.DataFrame(
         [
             {
-                "mode": "Ham CSV (games.csv)",
+                "mode": "Raw CSV (games.csv)",
                 "disk_mb": round(csv_disk_mb, 2),
                 "rows_loaded": rows_csv,
                 "cols_loaded": cols_csv,
@@ -436,7 +434,7 @@ def benchmark_csv_vs_parquet(
                 "ram_reduction_pct": 0.0,
             },
             {
-                "mode": "Tam Parquet (indie_games.parquet)",
+                "mode": "Full Parquet (indie_games.parquet)",
                 "disk_mb": round(pq_disk_mb, 2),
                 "rows_loaded": rows_pq_full,
                 "cols_loaded": cols_pq_full,
@@ -446,7 +444,7 @@ def benchmark_csv_vs_parquet(
                 "ram_reduction_pct": round((1.0 - mem_pq_full_mb / max(mem_csv_mb, 0.1)) * 100.0, 1),
             },
             {
-                "mode": "Seçici Parquet (columns + filters)",
+                "mode": "Selective Parquet (columns + filters)",
                 "disk_mb": round(pq_disk_mb, 2),
                 "rows_loaded": rows_pq_sel,
                 "cols_loaded": cols_pq_sel,
@@ -466,10 +464,10 @@ if __name__ == "__main__":
     try:
         parser = argparse.ArgumentParser(
             prog="python src/analytics/parquet_reader.py",
-            description="Seçici Parquet Okuma & CSV vs. Parquet Benchmark Aracı",
+            description="Selective Parquet Reader & CSV vs. Parquet Benchmark Utility",
         )
-        parser.add_argument("--steam-csv", default=str(DEFAULT_STEAM_PATH.relative_to(PROJECT_ROOT)), help="Steam ham CSV yolu")
-        parser.add_argument("--parquet", default=str(DEFAULT_PARQUET_PATH.relative_to(PROJECT_ROOT)), help="Parquet dosya yolu")
+        parser.add_argument("--steam-csv", default=str(DEFAULT_STEAM_PATH.relative_to(PROJECT_ROOT)), help="Path to raw Steam CSV")
+        parser.add_argument("--parquet", default=str(DEFAULT_PARQUET_PATH.relative_to(PROJECT_ROOT)), help="Path to Parquet file")
         args = parser.parse_args()
 
         from src.analytics.business_rules import validate_safe_path
@@ -478,8 +476,18 @@ if __name__ == "__main__":
         pq_p = validate_safe_path(args.parquet, must_exist=True)
         print(benchmark_csv_vs_parquet(raw_csv_path=csv_p, parquet_path=pq_p).to_string(index=False))
     except KeyboardInterrupt:
-        print("\n[İPTAL] İşlem durduruldu (Ctrl+C).", file=sys.stderr)
+        print("\n[CANCELLED] Benchmark interrupted by user (Ctrl+C).", file=sys.stderr)
         raise SystemExit(130)
-    except (PermissionError, FileNotFoundError, ValueError) as exc:
-        print(f"[HATA] {exc}", file=sys.stderr)
+    except PermissionError as exc:
+        print(f"[SECURITY ERROR] {exc}", file=sys.stderr)
+        raise SystemExit(2)
+    except FileNotFoundError as exc:
+        print(
+            f"[FILE ERROR] {exc}\n"
+            "Hint: Place `games.csv` in `data/raw/` and run `python src/pipeline/run_pipeline.py` first.",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
+    except ValueError as exc:
+        print(f"[INPUT ERROR] {exc}", file=sys.stderr)
         raise SystemExit(2)

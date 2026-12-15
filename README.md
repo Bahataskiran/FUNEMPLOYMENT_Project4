@@ -1,133 +1,143 @@
-# Indie Oyun Fiyatlandırma ve Tür Doygunluğu Karar Destek Sistemi
+# Indie Game Pricing & Genre Saturation Decision Support System
 
-Steam oyun kataloğu (`data/raw/games.csv`) ve HowLongToBeat oynanış süresi (`data/raw/hltb_dataset.csv`) veri setlerini **sıfır döngülü (Zero-Loop) vektörel Pandas** ile temizleyen, **Parquet + SQLite** katmanlarına aktaran, iş kuralları destekli **`argparse` CLI**, **canlı `ntfy.sh` bildirimleri** ve **4 sekmeli / Tek Sayfa Pipeline Akışı modlu Streamlit Web Dashboard** sunan uçtan uca veri mühendisliği ve karar destek projesidir.
-
----
-
-## Temel Özellikler
-
-- **18 Adımlık Zero-Loop Vektörel Temizleme Hattı (`src/pipeline/cleaner.py`):** `for` döngüsü, `.iterrows()` veya `.apply()` kullanmadan okuma sınırı koruması (`dtype="string"` + `na_values`), `.duplicated()` kopya ayrımı, oyun dışı kayıt karantinası, `Regex + .map()` fiyat/süre birim dönüşümü, liste fiyatı (`base_price`) rekonstrüksiyonu, `0 → NaN` puan/süre düzeltmesi, PC+oy öncelikli HLTB tekilleştirme ve doğrulanmış `merge(..., how="left", indicator=True, validate="many_to_one")` birleştirmesi.
-- **Tam Karantina & Satır Mutabakatı (`assert`):** Hiçbir kayıt sessizce silinmez; `len(raw) == duplicate_count + len(quarantine) + len(clean)` eşitliği ve `app_id.is_unique` / `string` tipi 7 otomatik `assert` ile doğrulanır.
-- **Parquet Bonusu (`src/analytics/parquet_reader.py`):** `509.65 MiB` ham CSV → `19.96 MiB` sıkıştırılmış Parquet (`%96.1` küçülme). PyArrow `columns` + `filters` seçici okumayla ham CSV'ye göre **~54x hızlanma** ve **%99.9 RAM tasarrufu**.
-- **İlişkisel SQLite Deposu (`data/processed/indie_games.db`):** `games`, `game_genres` (`.explode()`), `quarantine_records`, `cleaning_audit_log` ve `alert_history` tabloları.
-- **Gerçek İş Kuralları & Güvenli `argparse` CLI (`src/analytics/business_rules.py`, `src/cli.py`):** Hedef tür ve oynanış süresine göre psikolojik `.99` fiyat önerisi, 4 kademeli tür doygunluğu derecelendirmesi, path traversal (`..` / proje dışı yol) engelleme, negatif sayı/bozuk tarih doğrulaması ve sıfır Python traceback garantisi.
-- **Gerçek Bildirim Kanalı (`src/notifications/notifier.py`):** Seçili Indie türünde yüksek memnuniyetli (`>= %85` olumlu ve `>= 500` inceleme) rakip ve doygunluk eşiği analizini `https://ntfy.sh/<topic>` üzerinden push bildirimi olarak gönderir ve SQLite `alert_history` tablosuna kaydeder.
-- **Pipeline Web Sayfası & Karar Dashboard'u (`app.py`):** 4 sekmeli yapı + tek tıkla **"Tek Sayfa Pipeline Akışı"** modu; 5 istatistiksel grafik (Paydalı Tür Doygunluğu, 2 Panelli Ham vs. 100 Oyun Başına Kıyaslama, `Hexbin` vs. `Scatter`, `Median` vs. `Mean`, `resample("ME")` Aylık Trend), dinamik Veri Hikâyeleri, salt-okunur SQL editörü ve canlı benchmark.
+An end-to-end data engineering and decision-support application that cleans and merges the Steam Games Catalog (`data/raw/games.csv`) and HowLongToBeat Playtime Duration (`data/raw/hltb_dataset.csv`) datasets using **Zero-Loop Vectorized Pandas**, persists outputs to **Parquet + SQLite**, exposes a domain-driven **`argparse` CLI**, sends **live `ntfy.sh` push alerts**, and renders a **4-Tab / Single-Page Pipeline Flow Streamlit Web Dashboard**.
 
 ---
 
-## Proje Yapısı (Tüm Dosya ve Klasörler)
+## Key Capabilities
+
+- **18-Step Zero-Loop Vectorized Cleaning Pipeline (`src/pipeline/cleaner.py`):** Zero `for` loops, `.iterrows()`, or `.apply()` calls (enforced by static AST tests). Implements read-boundary protection (`dtype="string"` + `na_values`), exact/ID duplicate isolation (`.duplicated()`), non-game catalog quarantine, `Regex + .map()` price/duration unit parsing, list price (`base_price`) reconstruction, true-zero vs. `NaN` score/playtime fixes, PC+votes-prioritized HLTB deduplication, and validated `merge(..., how="left", indicator=True, validate="many_to_one")`.
+- **Full Quarantine & Row Accounting (`assert`):** No row is dropped silently; 7 automated assertions enforce `len(raw) == duplicate_count + len(quarantine) + len(clean)`, `app_id.is_unique`, string ID preservation, and `both + left_only == len(clean)`.
+- **Parquet Bonus (`src/analytics/parquet_reader.py`):** Compresses `509.65 MiB` raw CSV into `19.96 MiB` Snappy Parquet (`96.1%` smaller). Standalone PyArrow selective reads (`columns=[...]` + `filters=[...]`) deliver **~54–65x faster** reads and **99.9% RAM savings** vs. raw CSV.
+- **Relational SQLite Warehouse (`data/processed/indie_games.db`):** 5 indexed tables — `games`, `game_genres` (exploded via `.str.split(",").explode()`), `quarantine_records`, `cleaning_audit_log`, and `alert_history`.
+- **Domain Business Logic & Safe `argparse` CLI (`src/analytics/business_rules.py`, `src/cli.py`):** Duration-anchored Indie pricing recommender snapped to psychological `.99` tiers, 4-tier genre saturation scoring (`Low / Moderate / High / Oversaturated`), strict path-traversal (`..` / out-of-root) protection, numeric/date validation, and zero raw Python tracebacks on bad input or `Ctrl+C`.
+- **Real Notification Channel (`src/notifications/notifier.py`):** Evaluates high-satisfaction competitors (`>= 85%` positive & `>= 500` reviews) and saturation thresholds, sends UTF-8 HTTP `POST` alerts to `https://ntfy.sh/<topic>`, handles network errors gracefully without crashing, and logs every attempt to SQLite `alert_history`.
+- **Pipeline Web Page & Decision Dashboard (`app.py`):** 4-tab interface plus a 1-click **"Single-Page Pipeline Flow"** toggle; 5 statistically rigorous charts (Denominator-Labeled Genre Saturation, 2-Panel Raw Count vs. Hits per 100 Games, `Hexbin` vs. `Scatter`, Promised vs. Actual `Median` vs. `Mean`, and Unbroken `resample("ME")` Monthly Release Trend), dynamic Data Story callouts, read-only SQL console, and live Parquet benchmark.
+
+---
+
+## Project Structure (Every File & Directory)
 
 ```text
 Project 4/
-├── .gitignore                                         # Önbellek, sanal ortam ve yerel sunum notları hariç tutma kuralları
-├── README.md                                          # Proje dokümantasyonu, dosya ağacı ve doğrulanmış çalıştırma komutları
-├── CLEANING_REPORT.md                                 # 18 adımlık temizlik, satır mutabakatı ve Parquet benchmark denetim raporu
-├── requirements.txt                                   # Python bağımlılık listesi
-├── pytest.ini                                         # Pytest test dizini ve pythonpath yapılandırması
-├── app.py                                             # 4 sekmeli + Tek Sayfa Pipeline modlu Streamlit Web Dashboard
-├── contributions/                                     # Ekip üyelerinin bireysel teknik katkı raporları (5 eşit iş bölümü)
-│   ├── MehmetAliSaray_2509011054_MehmetAliS480.md     # Veri okuma sınırı, Steam temizlik hattı ve pipeline orkestrasyonu
-│   ├── MehmetBahaTaskiran_2409011013_Bahataskiran.md  # HLTB temizlik, karantina mutabakatı, merge ve seçici Parquet katmanı
-│   ├── MuhammetEminBakirci_2409111037_Eminbakircii.md # SQLite 5 tablo mimarisi, iş kuralları motoru ve ntfy.sh bildirimleri
-│   ├── SinanInan_2409011034_sinaninan.md              # argparse CLI, girdi/yol güvenliği, hata yönetimi ve pytest test paketi
-│   └── YunusCerkezoglu_2409011003_yunuscerkezoglu.md  # Streamlit Dashboard, 5 karar grafiği, report_gen.py ve dokümantasyon
+├── .gitignore                                         # Excludes caches, virtual environments, and local scratch notes
+├── README.md                                          # Project documentation, full file tree, setup & verified commands
+├── CLEANING_REPORT.md                                 # Auto-generated 18-step cleaning, row-accounting & benchmark report
+├── requirements.txt                                   # Python dependency specification
+├── pytest.ini                                         # Pytest root pythonpath and test discovery settings
+├── app.py                                             # 4-tab + Single-Page Pipeline Flow Streamlit Web Dashboard
+├── contributions/                                     # Individual technical contribution logs (5 equal workloads)
+│   ├── MehmetAliSaray_2509011054_MehmetAliS480.md     # Read-boundary protection, Steam cleaning pipeline & orchestration
+│   ├── MehmetBahaTaskiran_2409011013_Bahataskiran.md  # HLTB cleaning, quarantine accounting, merge & selective Parquet
+│   ├── MuhammetEminBakirci_2409111037_Eminbakircii.md # SQLite 5-table schema, business rules engine & ntfy.sh alerts
+│   ├── SinanInan_2409011034_sinaninan.md              # argparse CLI, input/path security, error handling & pytest suite
+│   └── YunusCerkezoglu_2409011003_yunuscerkezoglu.md  # Streamlit Dashboard, 5 charts, report_gen.py & documentation
 ├── data/
-│   ├── raw/                                           # Ham kaynak veri setleri (değiştirilmez)
-│   │   ├── games.csv                                  # Steam Games ham CSV (155,369 satır × 46 sütun)
-│   │   └── hltb_dataset.csv                           # HowLongToBeat ham CSV (166,754 satır × 28 sütun, UTF-8 BOM)
-│   └── processed/                                     # Boru hattı çıktıları
-│       ├── indie_games.parquet                        # Temizlenmiş & birleştirilmiş sıkıştırılmış Parquet (144,979 × 78)
-│       ├── indie_games.db                             # 5 tablolu ilişkisel SQLite veritabanı
-│       └── pipeline_meta.json                         # Ham/temiz istatistikler, assert durumları ve tablo sayıları (app.py kullanır)
+│   ├── raw/                                           # Immutable raw input CSV datasets
+│   │   ├── games.csv                                  # Steam Games raw CSV (155,369 rows x 46 cols, ~510 MiB — >100 MB, local only)
+│   │   └── hltb_dataset.csv                           # HowLongToBeat raw CSV (166,754 rows x 28 cols, UTF-8 BOM, ~35 MiB)
+│   └── processed/                                     # Generated pipeline artifacts
+│       ├── indie_games.parquet                        # Cleaned & merged Snappy Parquet dataset (144,979 x 78, ~20 MiB)
+│       ├── indie_games.db                             # 5-table SQLite database (~123 MiB — >100 MB, generated locally)
+│       └── pipeline_meta.json                         # Summary metrics, assertion states & table counts (read by app.py)
 ├── src/
-│   ├── __init__.py                                    # Ana kaynak paketi başlatıcı
-│   ├── cli.py                                         # 5 alt komutlu güvenli argparse CLI (pipeline/price-check/saturation/benchmark/alert)
+│   ├── __init__.py                                    # Top-level source package initializer
+│   ├── cli.py                                         # 5-subcommand safe argparse CLI (pipeline/price-check/saturation/benchmark/alert)
 │   ├── pipeline/
-│   │   ├── __init__.py                                # Pipeline alt paketi başlatıcı
-│   │   ├── cleaner.py                                 # 18 adımlık Zero-Loop vektörel temizleme, karantina ve assert modülü
-│   │   ├── storage.py                                 # Parquet & 5 tablolu SQLite yazıcı + pipeline_meta.json üreticisi
-│   │   ├── report_gen.py                              # Otomatik CLEANING_REPORT.md rapor üreticisi
-│   │   └── run_pipeline.py                            # Uçtan uca boru hattı çalıştırıcısı (argparse destekli)
+│   │   ├── __init__.py                                # Pipeline subpackage initializer
+│   │   ├── cleaner.py                                 # 18-step Zero-Loop vectorized cleaning, quarantine & assert module
+│   │   ├── storage.py                                 # Parquet & 5-table SQLite writer + pipeline_meta.json exporter
+│   │   ├── report_gen.py                              # Automated CLEANING_REPORT.md generator
+│   │   └── run_pipeline.py                            # End-to-end pipeline orchestrator CLI (argparse)
 │   ├── analytics/
-│   │   ├── __init__.py                                # Analitik alt paketi başlatıcı
-│   │   ├── parquet_reader.py                          # Seçici Parquet (columns + filters) okuyucu ve CSV vs. Parquet benchmark scripti
-│   │   └── business_rules.py                          # Indie fiyatlandırma önerisi, doygunluk kuralları ve girdi/yol doğrulayıcıları
+│   │   ├── __init__.py                                # Analytics subpackage initializer
+│   │   ├── parquet_reader.py                          # Selective Parquet reader (columns + filters) & CSV vs. Parquet benchmark
+│   │   └── business_rules.py                          # Indie pricing engine, genre saturation tiers & path/input validators
 │   └── notifications/
-│       ├── __init__.py                                # Bildirim alt paketi başlatıcı
-│       └── notifier.py                                # Canlı ntfy.sh POST bildirimi ve SQLite alert_history kaydı
+│       ├── __init__.py                                # Notifications subpackage initializer
+│       └── notifier.py                                # Live ntfy.sh push alert sender & SQLite alert_history logger
 └── tests/
-    └── test_pipeline.py                               # Zero-Loop AST, güvenlik AST, kötü girdi CLI, Parquet, SQLite ve notifier testleri
+    └── test_pipeline.py                               # Zero-Loop AST, security AST, bad-input CLI, Parquet, SQLite & notifier tests
 ```
 
 ---
 
-## Kurulum
+## Installation & Clean Clone (Cold-Start) Setup
 
-Python `3.11+` önerilir:
+Python `3.11+` is recommended.
+
+### 1. Install Dependencies
 
 ```bash
 pip install -r requirements.txt
 ```
 
----
+### 2. Obtain Large Files Excluded from GitHub (> 100 MB)
 
-## Kullanım Komutları
+GitHub enforces a strict `100 MB` per-file limit, so two large files are not tracked in the remote repository:
+- `data/raw/games.csv` (`~510 MiB`) — Download the **Steam Games Dataset** (`games.csv`) from Kaggle (`fronkongames/steam-games-dataset` or equivalent Steam catalog export with the 46 SteamSpy/Store columns) and place it at `data/raw/games.csv`.
+  *(If `data/raw/hltb_dataset.csv` is also missing, download the **HowLongToBeat Video Games Playtime Duration Dataset** into `data/raw/hltb_dataset.csv`.)*
+- `data/processed/indie_games.db` (`~123 MiB`) — Generated automatically on your machine in Step 3 below.
 
-### 1. Uçtan Uca Temizleme Boru Hattını Çalıştırma
-Ham CSV dosyalarını temizler, `indie_games.parquet` + `indie_games.db` + `pipeline_meta.json` + `CLEANING_REPORT.md` çıktılarını üretir:
+*(Note: Even before running the full pipeline, `src/cli.py price-check` and `src/cli.py saturation` work immediately against `data/processed/indie_games.parquet`, and both `app.py` and `src/cli.py` display clear setup instructions without tracebacks if any large file is missing.)*
+
+### 3. Build Local SQLite Database, Parquet & Cleaning Report
 
 ```bash
 python src/pipeline/run_pipeline.py
 ```
 
-Veya merkezi CLI üzerinden:
+Or via the unified CLI:
 
 ```bash
 python src/cli.py pipeline
 ```
 
-### 2. Indie Fiyatlandırma Önerisi (`business_rules.py`)
-Hedef alt tür ve planlanan ana hikaye süresine göre emsal Indie oyunlardan fiyat bandı ve önerilen liste fiyatını hesaplar:
+---
+
+## Verified CLI & Application Commands
+
+### 1. Indie Pricing Recommendation (`business_rules.py`)
+Calculates a peer-anchored psychological Steam price (`.99` tier) for a target genre and main story duration:
 
 ```bash
 python src/cli.py price-check --genre Strategy --hours 10 --min-polled 5
 ```
 
-### 3. Tür Doygunluğu ve Başarı Oranı Analizi (`business_rules.py`)
-Seçili türde paydalı başarı oranını, yüksek memnuniyetli rakip adedini ve doygunluk derecesini (opsiyonel `--since` tarih filtresiyle) hesaplar:
+### 2. Genre Saturation & Hit-Rate Analysis (`business_rules.py`)
+Evaluates saturation tier (`Low / Moderate / High / Oversaturated`), denominator-labeled hit rate, high-satisfaction competitors, and optional `--since` date filtering:
 
 ```bash
 python src/cli.py saturation --genre RPG --threshold 5000 --since 2020-01-01
 ```
 
-### 4. Parquet Bonusu — Bağımsız Seçici Okuma Benchmark Scripti
-Ham CSV (510 MiB), Tam Parquet ve Seçici Parquet (`columns` + `filters`) okuma sürelerini ve RAM kullanımını kıyaslar:
+### 3. Parquet Bonus — Standalone Selective Read Benchmark
+Compares Raw CSV (`510 MiB`) vs. Full Parquet vs. Selective Parquet (`columns` + `filters`) read latency and memory usage:
 
 ```bash
 python src/analytics/parquet_reader.py
 ```
 
-Veya CLI üzerinden:
+Or via the unified CLI:
 
 ```bash
 python src/cli.py benchmark
 ```
 
-### 5. Canlı `ntfy.sh` Rakip & Doygunluk Bildirimi
-Seçili tür için rakip/doygunluk analizini `https://ntfy.sh/<topic>` adresine gönderir ve sonucu SQLite `alert_history` tablosuna kaydeder:
+### 4. Live `ntfy.sh` Competitor & Saturation Alert
+Evaluates the selected genre, POSTs a live push notification to `https://ntfy.sh/<topic>`, and logs the execution to SQLite `alert_history`:
 
 ```bash
-python src/cli.py alert --topic indie-karar-destek-demo --genre Strategy --threshold 5000
+python src/cli.py alert --topic indie-decision-support-demo --genre Strategy --threshold 5000
 ```
 
-### 6. Web Dashboard'u Başlatma (4 Sekme + Tek Sayfa Pipeline Akışı)
+### 5. Launch the Web Dashboard (4 Tabs + Single-Page Pipeline Flow)
 
 ```bash
 streamlit run app.py
 ```
 
-### 7. Otomatik Test Paketini Çalıştırma (`pytest`)
+### 6. Run the Automated Test Suite (`pytest`)
 
 ```bash
 pytest -v

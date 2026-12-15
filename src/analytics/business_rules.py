@@ -36,12 +36,12 @@ def validate_safe_path(
     """Validate that a user-supplied path stays strictly inside `base_dir` (no path traversal)."""
     raw_str = str(path_input).strip()
     if not raw_str:
-        raise ValueError("Dosya yolu boş olamaz.")
+        raise ValueError("File path cannot be empty.")
 
     raw_path = Path(raw_str)
     if ".." in raw_path.parts:
         raise PermissionError(
-            f"Güvenlik ihlali: Üst dizine geçiş ('..') yasaktır -> '{raw_str}'"
+            f"Security violation: Parent directory traversal ('..') is forbidden -> '{raw_str}'"
         )
 
     base_resolved = base_dir.resolve()
@@ -52,11 +52,11 @@ def validate_safe_path(
         resolved.relative_to(base_resolved)
     except ValueError as exc:
         raise PermissionError(
-            f"Güvenlik ihlali: Proje dizini ({base_resolved}) dışındaki bir yola erişilemez -> '{raw_str}'"
+            f"Security violation: Access outside the project directory ({base_resolved}) is forbidden -> '{raw_str}'"
         ) from exc
 
     if must_exist and not resolved.exists():
-        raise FileNotFoundError(f"Belirtilen dosya bulunamadı: '{resolved}'")
+        raise FileNotFoundError(f"Specified file was not found: '{resolved}'")
 
     return resolved
 
@@ -71,18 +71,18 @@ def validate_positive_number(
         val = float(raw_value)
     except (TypeError, ValueError) as exc:
         raise ValueError(
-            f"'{field_name}' alanı geçerli bir sayı olmalıdır (girilen: '{raw_value}')."
+            f"'{field_name}' must be a valid number (received: '{raw_value}')."
         ) from exc
 
     if math.isnan(val) or math.isinf(val):
-        raise ValueError(f"'{field_name}' alanı geçersiz sayısal değer (NaN/Inf) içeremez.")
+        raise ValueError(f"'{field_name}' cannot be NaN or Inf.")
 
     if allow_zero:
         if val < 0.0:
-            raise ValueError(f"'{field_name}' negatif olamaz (girilen: {val}).")
+            raise ValueError(f"'{field_name}' cannot be negative (received: {val}).")
     else:
         if val <= 0.0:
-            raise ValueError(f"'{field_name}' sıfırdan büyük olmalıdır (girilen: {val}).")
+            raise ValueError(f"'{field_name}' must be greater than zero (received: {val}).")
 
     return val
 
@@ -93,26 +93,26 @@ def validate_positive_int(raw_value: str | int, field_name: str) -> int:
         val = int(raw_value)
     except (TypeError, ValueError) as exc:
         raise ValueError(
-            f"'{field_name}' geçerli bir tam sayı olmalıdır (girilen: '{raw_value}')."
+            f"'{field_name}' must be a valid integer (received: '{raw_value}')."
         ) from exc
     if val <= 0:
-        raise ValueError(f"'{field_name}' pozitif bir tam sayı olmalıdır (girilen: {val}).")
+        raise ValueError(f"'{field_name}' must be a positive integer (received: {val}).")
     return val
 
 
-def validate_iso_date(date_str: str, field_name: str = "tarih") -> pd.Timestamp:
+def validate_iso_date(date_str: str, field_name: str = "date") -> pd.Timestamp:
     """Strictly validate an ISO YYYY-MM-DD date string within sensible catalog bounds."""
     cleaned = str(date_str).strip()
     try:
         dt = datetime.strptime(cleaned, "%Y-%m-%d")
     except ValueError as exc:
         raise ValueError(
-            f"Geçersiz {field_name} formatı: '{cleaned}'. Beklenen format: YYYY-AA-GG (örn. 2022-01-01)."
+            f"Invalid {field_name} format: '{cleaned}'. Expected format: YYYY-MM-DD (e.g., 2022-01-01)."
         ) from exc
 
     if dt.year < 1970 or dt.year > 2027:
         raise ValueError(
-            f"'{field_name}' yılı 1970–2027 aralığında olmalıdır (girilen: {dt.year})."
+            f"'{field_name}' year must be between 1970 and 2027 (received: {dt.year})."
         )
     return pd.Timestamp(dt)
 
@@ -136,7 +136,7 @@ def recommend_indie_pricing(
 
     clean_genre = genre.strip()
     if not clean_genre:
-        raise ValueError("Tür (genre) adı boş olamaz.")
+        raise ValueError("Genre name cannot be empty.")
 
     peers = read_price_vs_playtime(
         parquet_path=pq,
@@ -148,7 +148,7 @@ def recommend_indie_pricing(
     )
     if peers.empty:
         raise ValueError(
-            f"'{clean_genre}' türü için polled >= {polled} koşulunu sağlayan ücretli Indie emsal bulunamadı."
+            f"No paid Indie peer games found for genre '{clean_genre}' with polled >= {polled}."
         )
 
     # Duration-matched cohort: +/- 50% around target_hours (fallback to full genre if < 15 peers)
@@ -171,11 +171,11 @@ def recommend_indie_pricing(
     expected_usd_per_hour = round(recommended / hours, 2)
 
     if expected_usd_per_hour <= med_usd_per_hour * 0.9:
-        value_verdict = "Yüksek Değer Algısı (Fiyat/Süre Avantajı)"
+        value_verdict = "High Value Perception (Price/Playtime Advantage)"
     elif expected_usd_per_hour <= med_usd_per_hour * 1.25:
-        value_verdict = "Pazar Dengesi (Emsallerle Uyumlu)"
+        value_verdict = "Market Equilibrium (Aligned with Peers)"
     else:
-        value_verdict = "Premium Konumlandırma (Güçlü Sanat/Tekrar Oynanabilirlik Gerekir)"
+        value_verdict = "Premium Positioning (Requires Strong Art/Replayability)"
 
     return {
         "genre": clean_genre,
@@ -183,7 +183,7 @@ def recommend_indie_pricing(
         "min_polled": polled,
         "peer_count": int(len(active)),
         "used_duration_cohort": used_duration_cohort,
-        "cohort_hour_range": f"{low_h:.1f}–{high_h:.1f} saat" if used_duration_cohort else "Tüm tür emsalleri",
+        "cohort_hour_range": f"{low_h:.1f}–{high_h:.1f} hours" if used_duration_cohort else "All genre peers",
         "peer_median_price": round(med_price, 2),
         "peer_mean_price": round(mean_price, 2),
         "peer_iqr_low": round(q25_price, 2),
@@ -208,7 +208,7 @@ def evaluate_genre_saturation_decision(
 
     clean_genre = genre.strip()
     if not clean_genre:
-        raise ValueError("Tür (genre) adı boş olamaz.")
+        raise ValueError("Genre name cannot be empty.")
 
     df = pd.read_parquet(
         pq,
@@ -235,7 +235,7 @@ def evaluate_genre_saturation_decision(
     sub = df.loc[df["genres"].fillna("").astype("string").str.contains(pat, regex=True)].copy()
     if sub.empty:
         raise ValueError(
-            f"'{clean_genre}' türü için belirtilen tarih filtresinde Indie oyun bulunamadı."
+            f"No Indie games found for genre '{clean_genre}' under the specified date filter."
         )
 
     total_games = int(len(sub))
@@ -246,28 +246,28 @@ def evaluate_genre_saturation_decision(
     med_price = round(float(paid.median()), 2) if not paid.empty else 0.0
     mean_price = round(float(paid.mean()), 2) if not paid.empty else 0.0
 
-    # Saturation tier business rule
+    # Saturation tier business rule (Low / Moderate / High / Oversaturated)
     ratio = total_games / threshold
     if ratio >= 2.0:
-        saturation_tier = "Aşırı Doygun (Kırmızı Okyanus)"
-        advice = "Genel etiketle rekabet çok zor; dar bir alt-mekanik/hibrit tür ve güçlü ön-pazarlama şart."
+        saturation_tier = "Oversaturated (Red Ocean)"
+        advice = "Competing under broad tags is extremely difficult; target a tight hybrid sub-mechanic and invest heavily in pre-launch wishlists."
     elif ratio >= 1.0:
-        saturation_tier = "Yüksek Doygunluk (Eşik Aşıldı)"
-        advice = "Doygunluk eşiği aşılmış; farklılaştırıcı kanca ve yüksek kalite barı (>=%85 olumlu) kritik."
+        saturation_tier = "High Saturation (Threshold Exceeded)"
+        advice = "Saturation threshold exceeded; a clear differentiator hook and high review quality bar (>=85% positive) are essential."
     elif ratio >= 0.4:
-        saturation_tier = "Orta Doygunluk (Dengeli Pazar)"
-        advice = "Sağlıklı oyuncu talebi ve yönetilebilir rekabet; emsal medyan fiyat bandında konumlanın."
+        saturation_tier = "Moderate Saturation (Balanced Market)"
+        advice = "Healthy player demand with manageable competition; anchor launch pricing near the peer median band."
     else:
-        saturation_tier = "Düşük Doygunluk (Niş Fırsat)"
-        advice = "Rekabet görece düşük; ancak niş talep hacmini istek listesi testleriyle doğrulayın."
+        saturation_tier = "Low Saturation (Niche Opportunity)"
+        advice = "Relatively low competition; validate niche audience volume early with Steam Next Fest demos and wishlist velocity."
 
     return {
         "genre": clean_genre,
-        "since_date": since_ts.strftime("%Y-%m-%d") if since_ts is not None else "Tüm Yıllar",
+        "since_date": since_ts.strftime("%Y-%m-%d") if since_ts is not None else "All Years",
         "total_games": total_games,
         "hit_games": hit_games,
         "hit_rate_pct": round(hit_rate_pct, 2),
-        "rate_label": f"%{hit_rate_pct:.2f} ({hit_games}/{total_games})",
+        "rate_label": f"{hit_rate_pct:.2f}% ({hit_games}/{total_games})",
         "high_satisfaction_competitors": competitors,
         "saturation_threshold": threshold,
         "threshold_exceeded": total_games >= threshold,

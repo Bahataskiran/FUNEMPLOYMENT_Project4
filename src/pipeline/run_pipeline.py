@@ -27,13 +27,13 @@ from src.pipeline.storage import DEFAULT_DB_PATH, DEFAULT_PARQUET_PATH, persist_
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python src/pipeline/run_pipeline.py",
-        description="Steam + HLTB 18 Adımlık Vektörel Temizleme & Depolama Boru Hattı",
+        description="Steam + HLTB 18-Step Vectorized Data Cleaning & Storage Pipeline",
     )
-    parser.add_argument("--steam-csv", default=str(DEFAULT_STEAM_PATH.relative_to(PROJECT_ROOT)), help="Steam ham CSV yolu")
-    parser.add_argument("--hltb-csv", default=str(DEFAULT_HLTB_PATH.relative_to(PROJECT_ROOT)), help="HLTB ham CSV yolu")
-    parser.add_argument("--parquet", default=str(DEFAULT_PARQUET_PATH.relative_to(PROJECT_ROOT)), help="Çıktı Parquet yolu")
-    parser.add_argument("--db", default=str(DEFAULT_DB_PATH.relative_to(PROJECT_ROOT)), help="Çıktı SQLite DB yolu")
-    parser.add_argument("--report", default=str(DEFAULT_REPORT_PATH.relative_to(PROJECT_ROOT)), help="Çıktı rapor yolu")
+    parser.add_argument("--steam-csv", default=str(DEFAULT_STEAM_PATH.relative_to(PROJECT_ROOT)), help="Path to raw Steam CSV")
+    parser.add_argument("--hltb-csv", default=str(DEFAULT_HLTB_PATH.relative_to(PROJECT_ROOT)), help="Path to raw HLTB CSV")
+    parser.add_argument("--parquet", default=str(DEFAULT_PARQUET_PATH.relative_to(PROJECT_ROOT)), help="Output Parquet file path")
+    parser.add_argument("--db", default=str(DEFAULT_DB_PATH.relative_to(PROJECT_ROOT)), help="Output SQLite DB path")
+    parser.add_argument("--report", default=str(DEFAULT_REPORT_PATH.relative_to(PROJECT_ROOT)), help="Output audit report path")
     return parser
 
 
@@ -78,19 +78,24 @@ def main(argv: list[str] | None = None) -> int:
         print(bench_df.to_string(index=False))
         return 0
     except KeyboardInterrupt:
-        print("\n[İPTAL] Boru hattı kullanıcı tarafından durduruldu (Ctrl+C).", file=sys.stderr)
+        print("\n[CANCELLED] Pipeline execution interrupted by user (Ctrl+C).", file=sys.stderr)
         return 130
     except PermissionError as exc:
-        print(f"[GÜVENLİK HATASI] {exc}", file=sys.stderr)
+        print(f"[SECURITY ERROR] {exc}", file=sys.stderr)
         return 2
     except FileNotFoundError as exc:
-        print(f"[DOSYA HATASI] {exc}", file=sys.stderr)
+        print(
+            f"[FILE ERROR] {exc}\n"
+            "Hint: Ensure raw datasets (`data/raw/games.csv` and `data/raw/hltb_dataset.csv`) "
+            "are downloaded into `data/raw/` (see README.md for download instructions).",
+            file=sys.stderr,
+        )
         return 2
     except ValueError as exc:
-        print(f"[GİRDİ HATASI] {exc}", file=sys.stderr)
+        print(f"[INPUT ERROR] {exc}", file=sys.stderr)
         return 2
     except Exception as exc:
-        print(f"[HATA] Boru hattı çalıştırılamadı: {exc}", file=sys.stderr)
+        print(f"[ERROR] Pipeline execution failed: {exc}", file=sys.stderr)
         return 1
 
 

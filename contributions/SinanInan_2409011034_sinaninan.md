@@ -1,41 +1,41 @@
-# Katkı Raporu — Sinan İnan
+# Contribution Report — Sinan İnan
 
-- **Ad Soyad:** Sinan İnan
-- **Öğrenci Numarası:** `2409011034`
-- **GitHub Kullanıcı Adı:** `sinaninan`
-- **Proje Rolü:** `argparse` CLI Mimarisi, Girdi/Yol Güvenliği, Hata Yönetimi ve Otomatik `pytest` Test Paketi Sorumlusu
-
----
-
-## 1. Sorumlu Olduğu Modüller ve Dosyalar
-
-- `src/cli.py` — 5 alt komutlu parametrik `argparse` CLI (`pipeline`, `price-check`, `saturation`, `benchmark`, `alert`) ve traceback bastırmayan merkezi hata yakalama katmanı
-- `tests/test_pipeline.py` — Uçtan uca birim, entegrasyon, güvenlik AST ve kötü girdi/CLI `pytest` test paketi
-- `pytest.ini` — Pytest çalışma yolu ve test keşif yapılandırması
+- **Full Name:** Sinan İnan
+- **Student ID:** `2409011034`
+- **GitHub Username:** `sinaninan`
+- **Project Role:** `argparse` CLI Architecture, Input/Path Security, Error Handling & Automated `pytest` Suite Lead
 
 ---
 
-## 2. Teknik Katkılar ve Uygulanan İşlemler
+## 1. Owned Modules & Files
 
-1. **Gerçek `argparse` Komut Satırı Arayüzü (`src/cli.py`):**
-   - `input()` tabanlı kırılgan menüler veya sabit kodlu tek sorgular yerine `argparse` + subparsers kullanan 5 gerçek alt komut geliştirdi:
-     - `pipeline`: Özel ham CSV / çıktı Parquet / SQLite / rapor yollarıyla tam boru hattını çalıştırır.
-     - `price-check`: `--genre`, `--hours`, `--min-polled` parametreleriyle `business_rules.recommend_indie_pricing()` üzerinden canlı fiyat önerisi sunar.
-     - `saturation`: `--genre`, `--threshold`, `--since YYYY-AA-GG` parametreleriyle tür doygunluğu ve paydalı başarı analizi üretir.
-     - `benchmark`: Ham CSV vs. Tam Parquet vs. Seçici Parquet okuma hızını ve RAM tüketimini ölçer.
-     - `alert`: `--topic`, `--genre`, `--threshold` parametreleriyle `ntfy.sh` bildirimini tetikler ve SQLite'a loglar.
-2. **Traceback Engelleme, Kötü Girdi ve Path Traversal Koruması (`src/cli.py`, `src/analytics/business_rules.py`):**
-   - `main()` içinde `KeyboardInterrupt` (çıkış kodu `130`), `PermissionError`, `FileNotFoundError`, `ValueError` (çıkış kodu `2`) ve genel `Exception` (çıkış kodu `1`) katmanlarını yakalayarak kullanıcıya yalnızca anlaşılır Türkçe hata mesajı gösterdi; ham Python traceback sızıntısını tamamen engelledi.
-   - `validate_safe_path()` üzerinden `..` içeren göreli yolları ve proje dizini dışındaki mutlak yolları (`C:\Windows\...`, `../...`) engelleyip path traversal saldırılarını kapattı.
-   - Negatif fiyat/süre (`--hours -5`), sayısal olmayan değer (`--hours abc`), geçersiz tarih (`--since 2024-99-99`) ve olmayan dosya yollarında temiz doğrulama mesajı döndürdü.
-3. **Güvenlik Denetimi ve Otomatik Test Paketi (`tests/test_pipeline.py`, `pytest.ini`):**
-   - Tüm Python kaynak dosyalarında `os.system`, `eval`, `exec`, `input()` ve `subprocess(..., shell=True)` kullanımının sıfır olduğunu doğrulayan statik AST güvenlik testini ve `cleaner.py` için Zero-Loop AST testini yazdı.
-   - Sentetik veri setiyle `na_values`, `.duplicated()` kopya sayımı, eksik ID/fiyat/tarih karantinası, bilinmeyen süre birimi (`"5 chapters" → NaN`), `base_price` rekonstrüksiyonu ve `len(raw) == dup + quarantine + clean` mutabakatını doğrulayan testleri oluşturdu.
-   - Kötü girdi CLI senaryolarının (olmayan dosya, negatif sayı, bozuk tarih, `../` path traversal, `KeyboardInterrupt`) sıfır traceback ve beklenen çıkış kodlarıyla geçtiğini otomatize etti.
+- `src/cli.py` — 5-subcommand parameterized `argparse` CLI (`pipeline`, `price-check`, `saturation`, `benchmark`, `alert`) with zero-traceback centralized error handling
+- `tests/test_pipeline.py` — Unit, integration, Zero-Loop AST, security AST, and bad-input CLI `pytest` suite
+- `pytest.ini` — Pytest `pythonpath` and test discovery configuration
 
 ---
 
-## 3. Test ve Doğrulama Katkıları
+## 2. Technical Contributions & Implemented Operations
 
-- `pytest -v` ile tüm birim, entegrasyon, güvenlik AST ve kötü girdi CLI testlerinin tam başarıyla geçmesini sağladı.
-- `README.md` içindeki tüm CLI komutlarını gerçek ortamda çalıştırıp çıktılarını doğruladı.
+1. **Parameterized `argparse` Command-Line Interface (`src/cli.py`):**
+   - Replaced fragile `input()` loops and hard-coded queries with a clean `argparse` subparser architecture exposing 5 functional subcommands:
+     - `pipeline`: Runs the full cleaning, storage, benchmark, and report workflow with configurable file paths.
+     - `price-check`: Accepts `--genre`, `--hours`, and `--min-polled` to invoke `business_rules.recommend_indie_pricing()`.
+     - `saturation`: Accepts `--genre`, `--threshold`, and optional `--since YYYY-MM-DD` to invoke `business_rules.evaluate_genre_saturation_decision()`.
+     - `benchmark`: Benchmarks Raw CSV vs. Full Parquet vs. Selective Parquet latency and memory footprint.
+     - `alert`: Evaluates competitors/saturation for `--genre` and dispatches a live `ntfy.sh` push notification to `--topic`.
+2. **Traceback Prevention, Bad-Input Validation & Path-Traversal Defense (`src/cli.py`, `src/analytics/business_rules.py`):**
+   - Wrapped `main()` to intercept `KeyboardInterrupt` (exit code `130`), `PermissionError`, `FileNotFoundError`, `ValueError` (exit code `2`), and unexpected `Exception`s (exit code `1`), printing clean English diagnostics to `stderr` with zero raw Python tracebacks.
+   - Blocked path traversal (`..` segments) and out-of-root absolute paths (e.g., `C:\Windows\win.ini`, `../../outside.parquet`) via `validate_safe_path()`.
+   - Verified strict rejection of negative numbers (`--hours -5`), non-numeric strings (`--hours notanumber`), malformed dates (`--since 2024-99-99`), and missing files with actionable clean-clone setup hints.
+3. **Static Security Auditing & Automated Testing (`tests/test_pipeline.py`, `pytest.ini`):**
+   - Authored `test_security_no_unsafe_calls_across_codebase` to prove via Python AST inspection that zero source files call `os.system`, `eval`, `exec`, `input()`, or `subprocess(..., shell=True)`.
+   - Authored synthetic end-to-end tests covering `na_values`, `.duplicated()` replay isolation, missing ID/price/date quarantine, unknown duration units (`"5 chapters"` -> `NaN`), and canonical `len(raw) == dup + quarantine + clean` assertions.
+   - Automated bad-input CLI tests (`test_cli_bad_inputs_path_traversal_and_ctrl_c_never_traceback`) and contribution folder verification (`test_contributions_folder_exact_five_files`).
+
+---
+
+## 3. Testing & Verification Contributions
+
+- Executed and verified the full `pytest -v` test suite (`11/11 PASSED`) and `py_compile` syntax validation across all Python modules.
+- Verified every CLI command documented in `README.md` under both normal and invalid-input conditions.

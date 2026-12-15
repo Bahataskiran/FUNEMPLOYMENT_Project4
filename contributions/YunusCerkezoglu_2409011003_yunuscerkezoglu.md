@@ -1,42 +1,42 @@
-# Katkı Raporu — Yunus Çerkezoğlu
+# Contribution Report — Yunus Çerkezoğlu
 
-- **Ad Soyad:** Yunus Çerkezoğlu
-- **Öğrenci Numarası:** `2409011003`
-- **GitHub Kullanıcı Adı:** `yunuscerkezoglu`
-- **Proje Rolü:** Streamlit Web Dashboard, İstatistiksel Görselleştirme, Pipeline Web Sayfası ve Raporlama/Dokümantasyon Sorumlusu
-
----
-
-## 1. Sorumlu Olduğu Modüller ve Dosyalar
-
-- `app.py` — 4 sekmeli + Tek Sayfa Pipeline Akışı modlu Streamlit Web Uygulaması ve 5 karar grafiği
-- `src/pipeline/report_gen.py` — 18 adımlık otomatik `CLEANING_REPORT.md` rapor üreticisi
-- `CLEANING_REPORT.md` — Gerçek sayılar, `assert` mutabakatı, merge dağılımı ve kod parçacıklarıyla tam temizlik raporu
-- `README.md`, `requirements.txt`, `.gitignore` — Proje dokümantasyonu, birebir dosya ağacı, kurulum ve repo hijyeni
+- **Full Name:** Yunus Çerkezoğlu
+- **Student ID:** `2409011003`
+- **GitHub Username:** `yunuscerkezoglu`
+- **Project Role:** Streamlit Web Dashboard, Statistical Visualization, Pipeline Web Page & Documentation Lead
 
 ---
 
-## 2. Teknik Katkılar ve Uygulanan İşlemler
+## 1. Owned Modules & Files
 
-1. **Pipeline Web Sayfası Bonusu ve 4 Sekmeli Mimari (`app.py`):**
-   - Tek bir Streamlit uygulamasında **4 sekmeli görünüm** (*Ham Veri*, *Temizleme & Karantina*, *Veritabanı & Parquet*, *Geliştirici Karar Dashboard'u*) ile üst çubuktaki **"📜 Tek Sayfa Pipeline Akışı"** anahtarını (4 aşamayı tek kesintisiz sayfada art arda gösteren sunum modu) birleştirdi.
-   - **Sekme 1 (Ham Veri):** `games.csv` ve `hltb_dataset.csv` önizlemeleri, dosya boyutları, RAM şişkinliği grafiği ve tespit edilen kirlilik kartları.
-   - **Sekme 2 (Temizleme & Karantina):** 7 `assert` doğrulama rozeti, `both`/`left_only` merge özeti, 18 adımlık `cleaning_audit_log` tablosu, karantina sebepleri dağılım grafiği ve kaynak/sebep/isim filtreli karantina gezgini.
-   - **Sekme 3 (Veritabanı & Parquet):** 5 SQLite tablosu inceleyici, `file:...?mode=ro` + anahtar kelime korumalı salt-okunur SQL sorgu alanı ve canlı **CSV vs. Tam Parquet vs. Seçici Parquet** hız/RAM benchmark paneli.
-2. **İstatistiksel Doğruluk Odaklı 5 Karar Grafiği ve Dinamik Veri Hikâyeleri (`app.py`):**
-   - **Grafik 1 — Paydalı Tür Doygunluğu:** `>= 1000` inceleme ve `>= %80` olumlu kriteriyle her çubukta paydalı `%X.XX (hit/toplam)` etiketi.
-   - **Grafik 2 — 2 Panelli Yanılgı Kıyaslaması:** Mutlak hit sayısı vs. 100 oyun başına normalize başarı şansı.
-   - **Grafik 3 — Fiyat vs. Oynanış Süresi (`Hexbin` vs. `Scatter`):** 13,000+ ücretli Indie oyunda `overplotting` sorununu aşan `matplotlib` `hexbin(gridsize=20, mincnt=1)` yoğunluk haritası + `Scatter` ve `Yan Yana` geçişi.
-   - **Grafik 4 — Vaat Edilen (HLTB) vs. Gerçek (Steam) Süre (`Median` vs. `Mean`):** Fiyat bandına göre medyan/ortalama kıyaslaması ve aykırı değer kutucuğu + fiyat/inceleme/sahiplik Medyan vs. Ortalama KPI şeridi.
-   - **Grafik 5 — Kesintisiz Aylık Trend (`resample("ME")`):** Hiç oyun çıkmayan ayları gizlemeden `0` gösteren zaman serisi.
-   - Her grafiğin altına seçili filtrenin güncel verisinden otomatik hesaplanan **💡 Veri Hikâyesi & Geliştirici Kararı** kutuları, **Akıllı Fiyat Önerici** (`business_rules.py`) ve canlı **`ntfy.sh` Alarm Paneli** (`notifier.py`) eklendi.
-3. **Otomatik Temizlik Raporu ve Repo Dokümantasyonu (`src/pipeline/report_gen.py`, `CLEANING_REPORT.md`, `README.md`, `.gitignore`):**
-   - `generate_cleaning_report()` ile 18 adımın tamamını (**Problem Neydi? → Neye Yol Açardı? → Vektörel Kod Parçacığı → Etkilenen Gerçek Satır Sayısı → Veri Nüansı**), satır mutabakatı tablosunu ve Parquet benchmark sonuçlarını otomatik üreten şablonu yazdı.
-   - `README.md` içinde repodaki her bir dosya ve klasörü eksiksiz belgeledi; `.gitignore` ile önbellek, ham büyük dosyalar ve yerel sunum notlarını temiz yönetti.
+- `app.py` — 4-Tab + Single-Page Pipeline Flow Streamlit Web Application and 5 analytical decision charts
+- `src/pipeline/report_gen.py` — Automated 18-step `CLEANING_REPORT.md` generator
+- `CLEANING_REPORT.md` — Full cleaning audit report with real row counts, assertions, merge breakdown, and code snippets
+- `README.md`, `requirements.txt`, `.gitignore` — Complete repository documentation, clean-clone setup guide, and repo hygiene
 
 ---
 
-## 3. Test ve Doğrulama Katkıları
+## 2. Technical Contributions & Implemented Operations
 
-- Streamlit `AppTest` ile hem **4 Sekmeli Mod** hem **Tek Sayfa Pipeline Modu** üzerinde sıfır hata ve sıfır uyarı (`exceptions: 0`) doğrulaması yaptı.
-- `CLEANING_REPORT.md` çıktısının tüm zorunlu başlıkları ve güncel satır sayılarını içerdiğini `test_processed_artifacts_exist_and_assertions_pass` testiyle doğruladı.
+1. **Pipeline Web Page Bonus & 4-Tab Architecture (`app.py`):**
+   - Built a unified Streamlit interface combining **4 structured tabs** (*Raw Data*, *Cleaning & Quarantine*, *SQLite & Parquet*, *Developer Decision Dashboard*) with a top-bar **"Single-Page Pipeline Flow"** toggle that renders all 4 stages sequentially on a single continuous page for presentations.
+   - **Tab 1 (Raw Data):** Safe cold-start-guarded previews of `games.csv` and `hltb_dataset.csv`, file sizes, RAM bloat comparison chart, and real data-quality summary cards.
+   - **Tab 2 (Cleaning & Quarantine):** 7 `assert` verification badges, `both`/`left_only` merge summary, 18-step `cleaning_audit_log` viewer, quarantine distribution bar chart, and interactive SQLite quarantine filter.
+   - **Tab 3 (SQLite & Parquet):** 5-table explorer, kernel-enforced read-only (`file:...?mode=ro`) SQL console with keyword blocking, and a live **Raw CSV vs. Full Parquet vs. Selective Parquet** latency/RAM benchmark panel.
+2. **5 Statistically Rigorous Charts, Dynamic Data Stories & Cold-Start Safety (`app.py`):**
+   - **Chart 1 — Denominator-Labeled Genre Saturation:** Horizontal bar chart displaying hit rate (`>= 1,000` reviews & `>= 80%` positive) annotated with exact denominators (e.g., `14.20% (42/295)`).
+   - **Chart 2 — 2-Panel Volume Bias Comparison:** Side-by-side raw hit counts vs. normalized hits per 100 Indie releases.
+   - **Chart 3 — Price vs. Playtime (`Hexbin` vs. `Scatter`):** `matplotlib` `hexbin(gridsize=20, mincnt=1)` density map with interactive `Scatter` and `Side-by-Side` toggle to demonstrate overplotting resolution across 13,000+ paid Indie titles.
+   - **Chart 4 — Promised (HLTB) vs. Actual (Steam) Playtime (`Median` vs. `Mean`):** Grouped bar comparison across price bands with outlier toggle, complemented by a top KPI strip showing Price, Review, and Owner Median vs. Mean.
+   - **Chart 5 — Unbroken Monthly Release Trend (`resample("ME")`):** Continuous monthly time series preserving zero-release months explicitly at `0`.
+   - Added dynamic data-driven **Data Story & Developer Takeaway** callouts below every chart, integrated the **Smart Indie Pricing Recommender** (`business_rules.py`) and live **`ntfy.sh` Alert Panel** (`notifier.py`), and added graceful cold-start guards when `> 100 MB` files (`games.csv`, `indie_games.db`) are absent locally.
+3. **Automated Audit Report & Repository Documentation (`src/pipeline/report_gen.py`, `CLEANING_REPORT.md`, `README.md`, `.gitignore`):**
+   - Authored `generate_cleaning_report()` documenting all 18 steps (*What Was the Problem? -> What Would It Break? -> Vectorized Code Snippet -> Actual Rows Affected -> Data Nuance*), row accounting, merge distribution, and Parquet benchmarks.
+   - Documented every file and directory in `README.md` alongside clean-clone setup instructions and maintained `.gitignore`.
+
+---
+
+## 3. Testing & Verification Contributions
+
+- Validated `app.py` with Streamlit `AppTest` across both **4-Tab Mode** and **Single-Page Pipeline Mode** with zero runtime exceptions (`exceptions: 0`).
+- Verified `CLEANING_REPORT.md` structure and assertion synchronization via `test_processed_artifacts_exist_and_assertions_pass`.

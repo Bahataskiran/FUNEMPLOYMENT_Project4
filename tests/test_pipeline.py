@@ -282,12 +282,12 @@ def test_processed_artifacts_exist_and_assertions_pass() -> None:
     assert rs["merge_both_count"] + rs["merge_left_only_count"] == rs["clean_rows"]
 
     report_text = REPORT_PATH.read_text(encoding="utf-8")
-    assert "Adım 1:" in report_text and "Adım 18:" in report_text
+    assert "Step 1:" in report_text and "Step 18:" in report_text
     assert "`both`" in report_text and "`left_only`" in report_text
-    assert "Problem Neydi?" in report_text
-    assert "Neye Yol Açardı?" in report_text
-    assert "Vektörel Kod Parçacığı" in report_text
-    assert "Veri Nüansı" in report_text
+    assert "What Was the Problem?" in report_text
+    assert "What Would It Break?" in report_text
+    assert "Vectorized Code Snippet" in report_text
+    assert "Data Nuance" in report_text
 
 
 def test_parquet_app_id_string_and_selective_readers() -> None:
@@ -299,7 +299,7 @@ def test_parquet_app_id_string_and_selective_readers() -> None:
 
     sat = read_genre_saturation(PARQUET_PATH)
     assert not sat.empty
-    assert sat["rate_label"].str.contains(r"^%\d+\.\d+ \(\d+/\d+\)$", regex=True).all()
+    assert sat["rate_label"].str.contains(r"^\d+\.\d+% \(\d+/\d+\)$", regex=True).all()
 
     hex_df = read_price_vs_playtime(PARQUET_PATH, min_polled=3)
     assert len(hex_df) > 4000
@@ -413,7 +413,7 @@ def test_business_rules_pricing_and_saturation() -> None:
         genre="RPG", saturation_threshold=5000, since_date="2020-01-01", parquet_path=PARQUET_PATH
     )
     assert sat_dec["total_games"] > 0
-    assert sat_dec["rate_label"].startswith("%")
+    assert "%" in sat_dec["rate_label"] and "(" in sat_dec["rate_label"]
     assert sat_dec["saturation_tier"]
 
 
@@ -427,36 +427,36 @@ def test_cli_bad_inputs_path_traversal_and_ctrl_c_never_traceback(
     code = cli.main(["price-check", "--genre", "Action", "--hours", "8", "--parquet", "data/processed/nonexistent.parquet"])
     err = capsys.readouterr().err
     assert code == 2
-    assert "DOSYA HATASI" in err and "Traceback" not in err
+    assert "FILE ERROR" in err and "Traceback" not in err
 
     # 2. Negative number -> ValueError handled cleanly
     code = cli.main(["price-check", "--genre", "Action", "--hours", "-5"])
     err = capsys.readouterr().err
     assert code == 2
-    assert "GİRDİ HATASI" in err and "Traceback" not in err
+    assert "INPUT ERROR" in err and "Traceback" not in err
 
     # 3. Non-numeric input -> ValueError handled cleanly
     code = cli.main(["price-check", "--genre", "Action", "--hours", "notanumber"])
     err = capsys.readouterr().err
     assert code == 2
-    assert "GİRDİ HATASI" in err and "Traceback" not in err
+    assert "INPUT ERROR" in err and "Traceback" not in err
 
     # 4. Invalid date format -> ValueError handled cleanly
     code = cli.main(["saturation", "--genre", "RPG", "--since", "2024-99-99"])
     err = capsys.readouterr().err
     assert code == 2
-    assert "GİRDİ HATASI" in err and "Traceback" not in err
+    assert "INPUT ERROR" in err and "Traceback" not in err
 
     # 5. Path traversal ('..') & outside project directory -> PermissionError handled cleanly
     code = cli.main(["price-check", "--genre", "Action", "--hours", "8", "--parquet", "../../outside.parquet"])
     err = capsys.readouterr().err
     assert code == 2
-    assert "GÜVENLİK HATASI" in err and "Traceback" not in err
+    assert "SECURITY ERROR" in err and "Traceback" not in err
 
     code = cli.main(["price-check", "--genre", "Action", "--hours", "8", "--parquet", "C:\\Windows\\win.ini"])
     err = capsys.readouterr().err
     assert code == 2
-    assert "GÜVENLİK HATASI" in err and "Traceback" not in err
+    assert "SECURITY ERROR" in err and "Traceback" not in err
 
     # 6. Simulated Ctrl+C (KeyboardInterrupt) -> clean exit 130, zero traceback
     def _raise_kb(_args: object) -> int:
@@ -466,7 +466,7 @@ def test_cli_bad_inputs_path_traversal_and_ctrl_c_never_traceback(
     code = cli.main(["benchmark"])
     err = capsys.readouterr().err
     assert code == 130
-    assert "İPTAL" in err and "Traceback" not in err
+    assert "CANCELLED" in err and "Traceback" not in err
 
 
 def test_contributions_folder_exact_five_files() -> None:

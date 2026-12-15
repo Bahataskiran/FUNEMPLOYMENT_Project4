@@ -267,7 +267,6 @@ def parse_duration_to_hours_vectorized(
     effective_factor = np.where(unit_raw.isna(), default_factor, mapped_factor)
     effective_factor_s = pd.Series(effective_factor, index=series.index, dtype="float64")
 
-    # Unknown unit: non-null text that failed extraction OR had an unrecognized unit token
     has_text = raw_s.notna() & (raw_s != "")
     unknown_unit_mask = has_text & (qty.isna() | (unit_raw.notna() & mapped_factor.isna()))
 
@@ -434,20 +433,20 @@ def run_cleaning_pipeline(
 
     log_step(
         step_no=1,
-        step_name="Okuma Sınırı Koruması (BOM, string ID, na_values), Şema ve Kopya (Duplicate) Ayrımı",
+        step_name="Read-Boundary Protection (BOM, string IDs, na_values), Schema & Duplicate Isolation",
         dataset="Steam + HLTB",
         rows_in=raw_steam_count + raw_hltb_count,
         rows_out=len(steam) + len(hltb),
         rows_affected=raw_steam_count + raw_hltb_count,
         rows_quarantined=0,
-        problem="hltb_dataset.csv UTF-8 BOM (\\xef\\xbb\\xbf) içeriyor; sahte boşluklar ('-', '—', 'N/A', 'TBD', 'None') string olarak kalabiliyor; AppID/id sayısal okunduğunda tip/başta sıfır kaybı riski taşıyor ve tam/ID kopyalarının (.duplicated) ayrılması gerekiyor.",
-        impact="BOM ilk sütun adını bozar, sahte boşluklar grup ve sayısal analizleri kirletir, kopya ID'ler sayım ve birleştirmelerde çift sayım yaratır.",
+        problem="hltb_dataset.csv begins with a UTF-8 BOM (\\xef\\xbb\\xbf); fake missing tokens ('-', '—', 'N/A', 'TBD', 'None') persist as literal strings; numeric ID parsing risks leading-zero/type loss; exact and ID duplicates must be isolated via .duplicated().",
+        impact="BOM corrupts the first column name ('\\ufeffid'), fake null strings pollute groupings and numeric casts, and duplicate IDs cause double counting in aggregations and joins.",
         vectorized_code=(
             'steam = pd.read_csv(steam_path, dtype={"AppID": "string"}, na_values=FAKE_NA_VALUES)\n'
             'hltb = pd.read_csv(hltb_path, dtype={"id": "string"}, na_values=FAKE_NA_VALUES, encoding="utf-8-sig")\n'
             'steam_dup_mask = steam.duplicated(keep="first") | (steam["app_id"].notna() & steam.duplicated(subset=["app_id"], keep="first"))'
         ),
-        data_nuance=f"Steam {raw_steam_count:,}×{raw_steam_cols} ({raw_steam_mem_mb:.1f} MiB), HLTB {raw_hltb_count:,}×{raw_hltb_cols} ({raw_hltb_mem_mb:.1f} MiB). Tam/ID kopyası: Steam={steam_duplicate_count:,}, HLTB={hltb_duplicate_count:,} (satır mutabakatına dahil).",
+        data_nuance=f"Steam {raw_steam_count:,}x{raw_steam_cols} ({raw_steam_mem_mb:.1f} MiB), HLTB {raw_hltb_count:,}x{raw_hltb_cols} ({raw_hltb_mem_mb:.1f} MiB). Exact/ID duplicates: Steam={steam_duplicate_count:,}, HLTB={hltb_duplicate_count:,} (tracked in row accounting).",
     )
 
     # =========================================================================
@@ -467,19 +466,19 @@ def run_cleaning_pipeline(
 
     log_step(
         step_no=2,
-        step_name="Ağır Metin/URL Şişkinliğini Budama ve Yedek Sütunları Silme",
+        step_name="Prune Heavy Text/URL Bloat and Drop 100% Redundant Columns",
         dataset="Steam + HLTB",
         rows_in=len(steam) + len(hltb),
         rows_out=len(steam) + len(hltb),
         rows_affected=len(steam) + len(hltb),
         rows_quarantined=0,
-        problem="Steam'de About the game ve Screenshots gibi 9 ağır metin/URL sütunu RAM'in >%70'ini tüketiyor; HLTB'de single_player ve single_player_polled sütunları main_story ile %100 birebir kopya.",
-        impact="Disk ve RAM tüketimi gereksiz şişer, Parquet sıkıştırma kazanımı düşer ve korelasyon/özellik seçiminde tam çoklu doğrusal bağlantı (collinearity) oluşur.",
+        problem="Nine heavy Steam text/URL columns (About the game, Screenshots, Movies, etc.) consume >70% of RAM; in HLTB, single_player and single_player_polled are 100% identical duplicates of main_story and main_story_polled.",
+        impact="Unnecessarily bloats disk and RAM footprints, reduces Parquet compression efficiency, and introduces exact collinearity.",
         vectorized_code=(
             "steam = steam.drop(columns=STEAM_BLOAT_COLS, errors='ignore')\n"
             "hltb = hltb.drop(columns=['single_player', 'single_player_polled'], errors='ignore')"
         ),
-        data_nuance=f"Steam {steam_cols_before}→{len(steam.columns)} sütun (RAM: {steam_mem_before_prune:.1f}→{steam_mem_after_prune:.1f} MiB); HLTB {hltb_cols_before}→{len(hltb.columns)} sütun (birebir eşitlik doğrulandı: {hltb_redundant_equal}).",
+        data_nuance=f"Steam pruned {steam_cols_before}->{len(steam.columns)} cols (RAM: {steam_mem_before_prune:.1f}->{steam_mem_after_prune:.1f} MiB); HLTB pruned {hltb_cols_before}->{len(hltb.columns)} cols (exact equality verified: {hltb_redundant_equal}).",
     )
 
     # =========================================================================
@@ -538,19 +537,19 @@ def run_cleaning_pipeline(
 
     log_step(
         step_no=3,
-        step_name="Eksik ID, Eksik (NaN) ve Sadece Sembol İçeren İsimleri Karantinaya Alma",
+        step_name="Quarantine Missing IDs, Missing (NaN) Names, and Symbol-Only Titles",
         dataset="Steam + HLTB",
         rows_in=s_in + h_in_s3,
         rows_out=len(steam) + len(hltb),
         rows_affected=step3_q_total,
         rows_quarantined=step3_q_total,
-        problem=f"Eksik ID ({int(mask_missing_steam_id.sum()) + int(mask_missing_hltb_id.sum())}), eksik (NaN) oyun adı ({int(mask_null_name.sum())}) ve yalnızca sembolden oluşan oyun adı ('∞', '***', '...', '.', '-' — {int(mask_symbol_only_name.sum())} adet) bulunuyor.",
-        impact="ID'si olmayan satırlar ilişkisel veritabanında birincil anahtar ihlali yaratır; boş/sembol isimler HLTB birleştirmesinde '' anahtarı üzerinden sahte eşleşme üretir.",
+        problem=f"Found missing IDs ({int(mask_missing_steam_id.sum()) + int(mask_missing_hltb_id.sum())}), missing (NaN) game titles ({int(mask_null_name.sum())}), and symbol-only titles ('∞', '***', '...', '.' — {int(mask_symbol_only_name.sum())} rows).",
+        impact="Missing IDs violate relational primary key constraints; empty/symbol titles collapse to '' after normalization and trigger false Cartesian joins during HLTB merging.",
         vectorized_code=(
             "steam['norm_name'] = steam['name'].fillna('').str.strip().str.casefold().str.replace(r'[^\\w\\s]', '', regex=True).str.strip()\n"
             "mask_bad_key = steam['app_id'].isna() | steam['name'].isna() | (steam['norm_name'] == '')"
         ),
-        data_nuance="na_values sonrasında '-' gibi sahte boşluk isimler de NaN'a dönerek sembol isimlerle birlikte karantinaya güvenle ayrıldı.",
+        data_nuance="After applying na_values at read time, fake-blank titles like '-' also converted cleanly to NaN and were quarantined alongside symbol-only titles.",
     )
 
     # =========================================================================
@@ -596,20 +595,20 @@ def run_cleaning_pipeline(
 
     log_step(
         step_no=4,
-        step_name="Steam Oyun Dışı Katalog Kayıtlarını Karantinaya Alma",
+        step_name="Quarantine Non-Game Steam Catalog Entries (Playtest, Demo, Software, Video)",
         dataset="Steam",
         rows_in=s_in,
         rows_out=len(steam),
         rows_affected=int(mask_non_game.sum()),
         rows_quarantined=int(mask_non_game.sum()),
-        problem=f"Steam kataloğunda oyun olmayan {int(mask_ng_name.sum()):,} isim-desenli kayıt (8,141 Playtest, 656 Prologue, 263 Beta/Alpha, Demo, SDK, Server, OST, DLC) ve {int(mask_only_ng_genre.sum()):,} saf yazılım/video ürünü (Utilities, Animation, Education vb.) karışmış.",
-        impact="Fiyat=$0 ve inceleme=0 olan binlerce Playtest ile $270-$300 fiyatlı 3D modelleme yazılımları Indie fiyat dağılımını ve tür doygunluğu paydasını ciddi biçimde bozar.",
+        problem=f"The Steam catalog includes {int(mask_ng_name.sum()):,} non-game title matches (8,141 Playtests, 656 Prologues, 263 Beta/Alpha, Demos, SDKs, Servers, OSTs, DLCs) and {int(mask_only_ng_genre.sum()):,} pure software/video products (Utilities, Animation, Education, etc.).",
+        impact="Thousands of $0 / 0-review Playtests and $270-$300 3D modeling tools severely distort Indie pricing distributions and genre saturation denominators.",
         vectorized_code=(
             "mask_ng_name = steam['name'].str.contains(NON_GAME_NAME_REGEX, regex=True, na=False)\n"
             "mask_only_ng_genre = genres.str.contains(NON_GAME_GENRE_REGEX) & ~genres.str.contains(GAME_GENRE_REGEX)\n"
             "mask_non_game = mask_ng_name | mask_only_ng_genre"
         ),
-        data_nuance="Steam'deki eksik Genres kayıtlarının (8,439) neredeyse tamamı (8,130) Playtest kayıtlarından kaynaklanıyordu; bunların karantinaya alınması tür kalitesini dramatik biçimde artırır.",
+        data_nuance="Nearly all missing Genres entries in Steam (8,130 of 8,439) were Playtest records; quarantining them dramatically improves genre data completeness.",
     )
 
     # =========================================================================
@@ -640,19 +639,19 @@ def run_cleaning_pipeline(
 
     log_step(
         step_no=5,
-        step_name="HLTB Oyun Dışı Türleri (type != 'game') Karantinaya Alma",
+        step_name="Quarantine Non-Game HLTB Entry Types (type != 'game')",
         dataset="HLTB",
         rows_in=h_in,
         rows_out=len(hltb),
         rows_affected=int(mask_hltb_non_game.sum()),
         rows_quarantined=int(mask_hltb_non_game.sum()),
-        problem=f"HLTB veri setinde {int(mask_hltb_non_game.sum()):,} satır ana oyun değil: dlc/expansion (2,728), omit (2,587), multi (2,249), delay (894), compil (691), sports (645), mod (516), endless (454), hack (404).",
-        impact="DLC, mod, derleme paket veya sonsuz/multiplayer kayıtları ana oyun isimleriyle çakışarak bitirme süresi ortalamalarını ve many-to-one birleştirmeyi bozar.",
+        problem=f"In HLTB, {int(mask_hltb_non_game.sum()):,} rows are not standalone games: dlc/expansion (2,728), omit (2,587), multi (2,249), delay (894), compil (691), sports (645), mod (516), endless (454), hack (404).",
+        impact="DLCs, mods, compilations, and endless/multiplayer entries collide with base game titles and distort single-player completion times and many-to-one merges.",
         vectorized_code=(
             "mask_hltb_non_game = hltb['type'].str.strip().str.casefold() != 'game'\n"
             "hltb = hltb.loc[~mask_hltb_non_game].copy()"
         ),
-        data_nuance="Eve Online, League of Legends ve RuneScape gibi 1,000+ saatlik 'multi' kayıtların büyük bölümü bu adımda temizlenerek tek oyunculu bitirme süresi analizi korunur.",
+        data_nuance="Most 1,000+ hour 'multi' titles (Eve Online, League of Legends, RuneScape) are cleanly isolated at this stage to protect single-player playtime analysis.",
     )
 
     # =========================================================================
@@ -669,19 +668,19 @@ def run_cleaning_pipeline(
 
     log_step(
         step_no=6,
-        step_name="Gerçek Sıfır (0) vs. Eksik (NaN) Düzeltmesi — Metacritic ve User Score",
+        step_name="True Zero (0) vs. Missing (NaN) Fix — Metacritic and User Score",
         dataset="Steam",
         rows_in=s_in,
         rows_out=len(steam),
         rows_affected=mc_zeros,
         rows_quarantined=0,
-        problem=f"Metacritic puanı olmayan {mc_zeros:,} oyun ve User score'u olmayan {us_zeros:,} oyun NaN yerine 0 olarak kodlanmış.",
-        impact="0 değerleri eksik veri yerine gerçek puan gibi işlenirse ortalama Metacritic puanı ~74 yerine ~2.1 çıkar ve korelasyon analizleri tamamen çöker.",
+        problem=f"{mc_zeros:,} games without a Metacritic score and {us_zeros:,} games without a User score are encoded as 0 instead of NaN.",
+        impact="Treating sentinel 0s as real scores collapses the mean Metacritic score from ~74 to ~2.1 and invalidates correlation analyses.",
         vectorized_code=(
             "steam['metacritic_score'] = pd.to_numeric(steam['metacritic_score'], errors='coerce').mask(lambda x: x <= 0, np.nan)\n"
             "steam['user_score'] = pd.to_numeric(steam['user_score'], errors='coerce').mask(lambda x: x <= 0, np.nan)"
         ),
-        data_nuance="Eksik ölçümlere asla fillna(0) yapılmaz; Metacritic yalnızca oyunların %2.8'inde (4,292) dolu olduğu için dashboard ana kalite ekseninde Steam inceleme oranı kullanılır.",
+        data_nuance="Missing measurements are never filled with 0; because Metacritic covers only 2.8% of games (4,292), the dashboard uses Steam positive review ratio + review volume as the primary quality axis.",
     )
 
     # =========================================================================
@@ -719,20 +718,20 @@ def run_cleaning_pipeline(
 
     log_step(
         step_no=7,
-        step_name="Steam Oynama Süresi Birim Dönüşümü (Regex+.map Dakika→Saat), Sıfır→NaN ve Bot Bayrağı",
+        step_name="Steam Playtime Unit Conversion (Regex+.map Minutes->Hours), Zero->NaN & Bot Outlier Flag",
         dataset="Steam",
         rows_in=s_in,
         rows_out=len(steam),
         rows_affected=zero_playtime_count + n_pt_outliers + steam_unknown_unit_count,
         rows_quarantined=0,
-        problem=f"Steam oynama süreleri dakika cinsinden ve {zero_playtime_count:,} oyunda eksik veri 0 olarak kodlanmış (100+ incelemeli 4,695 oyun dahil). Ayrıca >1,000 saatlik {n_pt_outliers:,} bot/idle uç değeri (maks. 57,159 saat) var.",
-        impact="HLTB (saat) ile Steam (dakika) kıyaslandığında 60x birim hatası oluşur; 0'lar medyanı sıfıra çekerken 57,159 saatlik bot kayıtları ortalamayı aşırı şişirir.",
+        problem=f"Steam playtimes are stored in minutes, {zero_playtime_count:,} games encode missing playtime as 0 (including 4,695 titles with >=100 reviews), and {n_pt_outliers:,} bot/idle outliers exceed 1,000 hours (up to 57,159 hours).",
+        impact="Comparing Steam (minutes) against HLTB (hours) creates a 60x unit mismatch; sentinel zeros drag medians to 0 while 57,159-hour idling records severely inflate means.",
         vectorized_code=(
             "parts = raw_s.str.extract(r'^\\s*(-?\\d+(?:\\.\\d+)?)\\s*([A-Za-z]+)?\\s*$')\n"
             "hours = pd.to_numeric(parts[0]) * parts[1].str.casefold().map(DURATION_UNIT_TO_HOURS)\n"
             "steam['steam_median_playtime_hours'] = hours.mask(hours <= 0.0, np.nan)"
         ),
-        data_nuance=f"Bilinmeyen birimli kayıtlar tahmin edilmez, NaN bırakılır (Steam bilinmeyen birim: {steam_unknown_unit_count}). Eksik süreler NaN korunur; outlier bayrağı Median vs Mean kıyaslamasını şeffaf kılar.",
+        data_nuance=f"Unknown duration units are never guessed and remain NaN (Steam unknown units: {steam_unknown_unit_count}). Missing playtimes stay NaN, and bot outliers are flagged for transparent Median vs. Mean comparison.",
     )
 
     # =========================================================================
@@ -744,7 +743,7 @@ def run_cleaning_pipeline(
     disc_num = pd.to_numeric(steam["discount"], errors="coerce")
     disc_pct_num = pd.to_numeric(steam["discount_percent"], errors="coerce")
 
-    # Quarantine unparseable/missing/negative price (NEVER fillna(0) on missing price!) & contradictory 100% discount
+    # Quarantine unparseable/missing/negative price (NEVER fillna(0)!) & contradictory 100% discount
     mask_contra_disc = (~mask_invalid_price) & (disc_num == 100.0) & (price_num > 0.0)
     mask_bad_price_row = mask_invalid_price | mask_contra_disc
 
@@ -772,7 +771,6 @@ def run_cleaning_pipeline(
     )
     steam = steam.loc[~mask_bad_price_row].copy()
 
-    # Align parsed series after quarantine filter (no fillna(0) needed since NaN prices were quarantined)
     price_num = price_num.loc[steam.index]
     init_price_num = init_price_num.loc[steam.index]
     disc_num = disc_num.loc[steam.index]
@@ -810,7 +808,7 @@ def run_cleaning_pipeline(
         steam["base_price"],
         bins=[-0.01, 0.0, 4.99, 9.99, 14.99, 19.99, 29.99, 59.99, np.inf],
         labels=[
-            "Ücretsiz ($0)",
+            "Free ($0)",
             "$0.01–$4.99",
             "$5–$9.99",
             "$10–$14.99",
@@ -825,20 +823,20 @@ def run_cleaning_pipeline(
 
     log_step(
         step_no=8,
-        step_name="Fiyat Regex+.map Ayrıştırma, Hatalı Fiyat/İndirim Karantinası ve Liste Fiyatı Rekonstrüksiyonu",
+        step_name="Price Regex+.map Parsing, Invalid Price/Discount Quarantine & List Price (base_price) Reconstruction",
         dataset="Steam",
         rows_in=s_in,
         rows_out=len(steam),
         rows_affected=int(reconstructed_mask.sum()) + disc_conflicts + int(mask_bad_price_row.sum()),
         rows_quarantined=int(mask_bad_price_row.sum()),
-        problem=f"Discount vs Discount percent arasında {disc_conflicts:,} çelişki, {int(mask_contra_disc.sum())} adet %100 indirimli ama pozitif fiyatlı hata, {int(mask_invalid_price.sum())} kurtarılamayan fiyat ve Initial price'ı eksik indirimli {int(reconstructed_mask.sum()):,} kayıt var.",
-        impact="Eksik fiyata fillna(0) basmak veya indirimli anlık fiyatı ($1.49 @ %95 indirim) liste fiyatı saymak fiyat–süre analizlerini sistematik olarak aşağı saptırır.",
+        problem=f"Found {disc_conflicts:,} conflicts between Discount and Discount percent, {int(mask_contra_disc.sum())} contradictory 100%-discounted rows with positive price, {int(mask_invalid_price.sum())} unparseable prices, and {int(reconstructed_mask.sum()):,} discounted rows missing Initial price.",
+        impact="Filling missing prices with 0 or treating discounted sale prices ($1.49 at 95% off) as list prices systematically biases pricing and value-per-hour curves downward.",
         vectorized_code=(
             "price_num, mask_invalid = parse_price_vectorized(steam['price'])\n"
             "reconstructed = np.round(price_num / (1.0 - effective_discount / 100.0), 2)\n"
             "steam['base_price'] = np.where(init_price.notna() & (init_price >= price_num), init_price, np.where(reconstructed_mask, reconstructed, price_num))"
         ),
-        data_nuance=f"Eksik/bozuk fiyata 0 basılmadı (karantinaya alındı); {int(reconstructed_mask.sum()):,} oyunun liste fiyatı geri kazanıldı; {int(steam['is_f2p'].sum()):,} gerçek F2P ve {int(steam['is_zero_price_non_f2p'].sum()):,} F2P etiketsiz $0 oyun ayrıştırıldı.",
+        data_nuance=f"Missing/unparseable prices are quarantined rather than filled with 0; list prices were reconstructed for {int(reconstructed_mask.sum()):,} games, separating {int(steam['is_f2p'].sum()):,} true F2P titles from {int(steam['is_zero_price_non_f2p'].sum()):,} untagged $0 entries.",
     )
 
     # =========================================================================
@@ -850,16 +848,16 @@ def run_cleaning_pipeline(
 
     log_step(
         step_no=9,
-        step_name="Aşırı / Troll Fiyat Aykırı Değerlerini İşaretleme (base_price > $100)",
+        step_name="Flag Extreme / Troll Price Outliers (base_price > $100)",
         dataset="Steam",
         rows_in=s_in,
         rows_out=len(steam),
         rows_affected=n_price_outliers,
         rows_quarantined=0,
-        problem=f"Katalogda liste fiyatı $100 üzerinde {n_price_outliers:,} kayıt var ($999.99 'Congratulations On Your Purchase', $999.98 'The Leverage Game' vb.).",
-        impact="Hexbin/Scatter eksenlerini ve fiyat bandı ortalamalarını birkaç troll/kurumsal kayıt yüzünden aşırı genişletip görsel okunabilirliği bozar.",
+        problem=f"The catalog contains {n_price_outliers:,} games priced above $100 (e.g., $999.99 'Congratulations On Your Purchase', $999.98 'The Leverage Game').",
+        impact="A handful of joke or enterprise titles stretch Hexbin/Scatter axes and skew price band averages.",
         vectorized_code="steam['is_price_outlier'] = steam['base_price'] > 100.0",
-        data_nuance="Satırlar silinmeden is_price_outlier bayrağı eklendi; standart indie fiyat analizinde ($0–$60) temiz odak korunurken tam katalog muhasebesi bozulmaz.",
+        data_nuance="Rows are flagged rather than dropped so standard Indie pricing views ($0–$60) stay clean while full catalog accounting remains intact.",
     )
 
     # =========================================================================
@@ -925,20 +923,20 @@ def run_cleaning_pipeline(
 
     log_step(
         step_no=10,
-        step_name="Çıkış Tarihi Doğrulaması (NaT Karantinası), HLTB '0000-00-00'/'-00' ve Precision Düzeltmesi",
+        step_name="Release Date Validation (NaT Quarantine), HLTB '0000-00-00'/'-00' Cleanup & Precision Fix",
         dataset="Steam + HLTB",
         rows_in=s_in_dt + h_in_dt,
         rows_out=len(steam) + len(hltb),
         rows_affected=len(steam) + steam_nat_count + h_corrupt_dates,
         rows_quarantined=steam_nat_count,
-        problem=f"Steam tarihleri string ('Aug 1, 2023'; geçersiz/NaT: {steam_nat_count}); HLTB'de ise {h_corrupt_dates:,} satırda '0000-00-00', '-00' eksik ay/gün veya aralık dışı (<1970 / >2026) yıl var (toplam HLTB NaT: {hltb_nat_count:,}) ve release_precision hepsinde yanlış biçimde 'day' yazıyor.",
-        impact="Aylık zaman serisi (resample('ME')) çalışmaz, HLTB çıkış yılı eşleştirme kontrolü 0 yılı üzerinden sapar ve sahte 'day' hassasiyeti analisti yanıltır.",
+        problem=f"Steam release dates are raw strings ('Aug 1, 2023'; invalid/NaT: {steam_nat_count}); HLTB has {h_corrupt_dates:,} rows with '0000-00-00', '-00' partial dates, or out-of-range years (<1970 / >2026; total HLTB full-date NaT: {hltb_nat_count:,}) while release_precision falsely reports 'day' for all non-null rows.",
+        impact="Monthly resampling (resample('ME')) fails on string dates, year-0 values skew release-year validation, and false 'day' precision misleads downstream consumers.",
         vectorized_code=(
             "steam_rd = pd.to_datetime(steam['release_date'], format='mixed', errors='coerce')\n"
             "hltb['hltb_release_date'] = pd.to_datetime(h_rd_raw.mask(bad_dy_mask, pd.NA), format='%Y-%m-%d', errors='coerce')\n"
             "hltb['hltb_release_precision'] = np.where(bad_yr, 'unknown', np.where(bad_mo, 'year', np.where(bad_dy, 'month', 'day')))"
         ),
-        data_nuance=f"Steam NaT/imkânsız tarih karantinası: {steam_nat_count} (gerçek veride 0, 1997–2026); HLTB'de geçerli yıl korunup yalnızca geçersiz ay/gün maskelenerek çıkış yılı kıyaslaması korundu.",
+        data_nuance=f"Steam unparseable/impossible NaT quarantine count: {steam_nat_count} (0 in real catalog, spanning 1997–2026); in HLTB, valid years are preserved in hltb_release_year while corrupt month/day parts are masked.",
     )
 
     # =========================================================================
@@ -953,21 +951,21 @@ def run_cleaning_pipeline(
 
     log_step(
         step_no=11,
-        step_name="Estimated Owners Metin Aralığını Sayısal Sütunlara Ayrıştırma",
+        step_name="Parse Estimated Owners String Ranges into Numeric Bounds",
         dataset="Steam",
         rows_in=s_in,
         rows_out=len(steam),
         rows_affected=s_in,
         rows_quarantined=0,
-        problem=f"Estimated owners sütunu sayısal değil ('0 - 20000', '20000 - 50000' gibi 15 metin aralığı) ve {zero_owners_cnt:,} kayıtta '0 - 0' değerinde.",
-        impact="Sahiplik tahminleri üzerinden filtreleme, sıralama, gelir/pazar büyüklüğü kestirimi veya korelasyon yapılamaz.",
+        problem=f"Estimated owners is stored as 15 text range buckets ('0 - 20000', '20000 - 50000', etc.) with {zero_owners_cnt:,} entries at '0 - 0'.",
+        impact="Prevents numeric filtering, median/mean computation, market sizing, and ranking by ownership volume.",
         vectorized_code=(
             "owners_parts = steam['estimated_owners'].fillna('0 - 0').str.split(' - ', n=1, expand=True)\n"
             "steam['owners_min'] = pd.to_numeric(owners_parts[0], errors='coerce').fillna(0).astype('int64')\n"
             "steam['owners_max'] = pd.to_numeric(owners_parts[1], errors='coerce').fillna(0).astype('int64')\n"
             "steam['owners_mid'] = (steam['owners_min'] + steam['owners_max']) / 2.0"
         ),
-        data_nuance="SteamSpy aralıkları üst/alt sınır ve orta nokta (owners_mid) olarak sayısallaştırıldı; orijinal estimated_owners kategorik özet için korundu.",
+        data_nuance="SteamSpy range buckets are decomposed into owners_min, owners_max, and owners_mid while preserving the original categorical range string.",
     )
 
     # =========================================================================
@@ -1009,20 +1007,20 @@ def run_cleaning_pipeline(
 
     log_step(
         step_no=12,
-        step_name="İç İçe Python Listesi Dil Sütunlarını Temizleme ve Öznitelik Türetme",
+        step_name="Clean Nested Python-List Language Strings and Extract Localization Features",
         dataset="Steam",
         rows_in=s_in,
         rows_out=len(steam),
         rows_affected=s_in,
         rows_quarantined=0,
-        problem=f"Supported languages ve Full audio languages tüm satırlarda Python liste stringi ('[...]'), {int(weird_lang_mask.sum())} kayıtta bozuk BBCode/HTML kaçışları ([b][/b], \\r\\n, &amp;lt;strong...) içeriyor.",
-        impact="Liste dizeleri doğrudan analiz edilemez, dil sayısı hesaplanamaz ve HTML/BBCode kalıntıları dil etiketlerini parçalar.",
+        problem=f"Supported languages and Full audio languages are stored as serialized Python list strings ('[...]'), with {int(weird_lang_mask.sum())} rows containing corrupted BBCode/HTML artifacts ([b][/b], \\r\\n, &amp;lt;strong...).",
+        impact="Serialized list strings cannot be aggregated numerically, and BBCode/HTML fragments corrupt language tokens.",
         vectorized_code=(
             "sup_clean = sup_lang.str.replace(r'\\[/?b\\]', '', regex=True).str.replace(r'[\\r\\n]', ' ', regex=True)\n"
             "steam['language_count'] = np.where(sup_clean == '[]', 0, sup_clean.str.findall(r\"'[^']+'|\\\"[^\\\"]+\\\"\").str.len())\n"
             "steam['has_turkish'] = sup_clean.str.contains('Turkish', case=False, regex=False)"
         ),
-        data_nuance=f"Ham liste stringleri kaldırılıp language_count, audio_language_count, has_english ve has_turkish (Türkçe destekli: {int(steam['has_turkish'].sum()):,} oyun) üretildi.",
+        data_nuance=f"Replaced bulky list strings with compact numeric/boolean features: language_count, audio_language_count, has_english, and has_turkish ({int(steam['has_turkish'].sum()):,} Turkish-supported games).",
     )
 
     # =========================================================================
@@ -1085,20 +1083,20 @@ def run_cleaning_pipeline(
 
     log_step(
         step_no=13,
-        step_name="HTML Entity, Marka Sembolü (™®©), Boşluk ve Büyük-Küçük Harf Standardizasyonu",
+        step_name="HTML Entity, Trademark Symbol (™®©), Whitespace & Case Canonicalization",
         dataset="Steam + HLTB",
         rows_in=len(steam) + len(hltb),
         rows_out=len(steam) + len(hltb),
         rows_affected=total_text_fixes,
         rows_quarantined=0,
-        problem="Steam Name'de 1,036 ™®© sembolü ve HTML entity'leri; Developers/Publishers sütunlarında virgül-boşluk (4,698) ve büyük-küçük harf çakışmaları; HLTB platform'da 'PlayStation 2' vs 'Playstation 2' tutarsızlığı mevcut.",
-        impact="Aynı geliştirici/platform grup toplamlarında bölünür, HTML entity'li ve ™ sembollü oyun adları HLTB eşleşmesini kaçırır.",
+        problem="Steam Name contains 1,036 ™®© symbols and HTML entities; Developers/Publishers have 4,698 comma-whitespace issues and casing collisions; HLTB platform splits 'PlayStation 2' vs. 'Playstation 2'.",
+        impact="Splits identical developers/platforms across separate groupby buckets and causes missed joins between Steam and HLTB titles.",
         vectorized_code=(
             "vc = series.value_counts()\n"
             "canon_map = vc.index.to_series().groupby(vc.index.str.casefold()).first()\n"
             "series = series.str.casefold().map(canon_map)"
         ),
-        data_nuance=f"Toplam {total_text_fixes:,} metin hücresi vektörel olarak kanonikleştirildi (Steam isim: {steam_name_changed:,}, geliştirici/yayıncı: {dev_case_changed + pub_case_changed:,}, HLTB metin: {hltb_name_changed + h_dev_changed + h_pub_changed + h_plat_changed:,}).",
+        data_nuance=f"Canonicalized {total_text_fixes:,} text cells vectorially (Steam titles: {steam_name_changed:,}, Steam dev/pub: {dev_case_changed + pub_case_changed:,}, HLTB text: {hltb_name_changed + h_dev_changed + h_pub_changed + h_plat_changed:,}).",
     )
 
     # =========================================================================
@@ -1175,20 +1173,20 @@ def run_cleaning_pipeline(
 
     log_step(
         step_no=14,
-        step_name="HLTB Birim Dönüşümü (Regex+.map), Sıfır/Çelişki Temizliği ve Süresiz Kayıt Karantinası",
+        step_name="HLTB Unit Parsing (Regex+.map), Zero/Conflict Cleanup & Empty-Duration Quarantine",
         dataset="HLTB",
         rows_in=h_in,
         rows_out=len(hltb),
         rows_affected=zero_dur_cells + miss_pol_rows + n_order_conflicts + hltb_unknown_unit_count + int(mask_all_dur_nan.sum()),
         rows_quarantined=int(mask_all_dur_nan.sum()),
-        problem=f"HLTB'de {zero_dur_cells} adet 0.0 saatlik imkânsız süre, {hltb_unknown_unit_count} bilinmeyen birim, {miss_pol_rows} satırda süre varken eksik polled, {n_order_conflicts} mantıksal sıralama çelişkisi ve {int(mask_all_dur_nan.sum()):,} tamamen süresiz satır var.",
-        impact="Süresiz HLTB kabuk satırları dedup sırasında dolu satırların önüne geçebilir; bilinmeyen birimlere varsayım yapmak ve 0 saatlik değerler dolar/saat oranını bozar.",
+        problem=f"HLTB contains {zero_dur_cells} impossible 0.0-hour cells, {hltb_unknown_unit_count} unknown duration units, {miss_pol_rows} rows with duration present but polled NaN, {n_order_conflicts} monotonic ordering conflicts (main_story > completionist, etc.), and {int(mask_all_dur_nan.sum()):,} completely empty-duration shells.",
+        impact="Empty HLTB shells can win deduplication over populated rows; guessing unknown units or keeping 0-hour values drives price-per-hour calculations to infinity.",
         vectorized_code=(
             "ms_h, unk_ms = parse_duration_to_hours_vectorized(hltb['main_story'], default_unit='hours')\n"
             "hltb[DUR_COLS] = hltb[DUR_COLS].mask(hltb[DUR_COLS] <= 0, np.nan)\n"
             "mask_all_dur_nan = hltb[DUR_COLS].isna().all(axis=1)"
         ),
-        data_nuance="Eksik polled değerleri yapay sayıyla doldurulmadı (NaN korundu + hltb_polled_missing bayrağı); bilinmeyen birimler NaN bırakılıp karantinaya yönlendirildi.",
+        data_nuance="Missing polled counts are preserved as NaN (flagged via hltb_polled_missing, never fabricated); unknown units stay NaN and empty-duration shells are quarantined.",
     )
 
     # =========================================================================
@@ -1215,19 +1213,19 @@ def run_cleaning_pipeline(
 
     log_step(
         step_no=15,
-        step_name="HLTB Aşırı Uç Süreler (MMO/Idle) ve Örneklem Güvenilirlik Katmanı",
+        step_name="HLTB Extreme Outliers (MMO/Idle) and Sample-Size Confidence Tiers",
         dataset="HLTB",
         rows_in=h_in,
         rows_out=len(hltb),
         rows_affected=n_hltb_outliers + n_low_conf,
         rows_quarantined=0,
-        problem=f"HLTB'de {n_hltb_outliers:,} oyun aşırı uzun MMO/Idle aykırı değerine (main_story > 200h veya completionist > 500h, maks. 15,754h) ve {n_low_conf:,} oyun yalnızca 1 oyluk (polled == 1) düşük güvenilirliğe sahip.",
-        impact="Tek kullanıcının girdiği gürültülü süreler ve binlerce saatlik idle oyunları fiyat–süre regresyonunu ve ortalama oynanış süresini şiddetle saptırır.",
+        problem=f"HLTB contains {n_hltb_outliers:,} extreme MMO/Idle outliers (main_story > 200h or completionist > 500h, up to 15,754h) and {n_low_conf:,} single-vote entries (polled == 1).",
+        impact="Single-user noise and multi-thousand-hour idle games distort price-vs-playtime curves and mean completion duration.",
         vectorized_code=(
             "hltb['is_endless_or_mmo_outlier'] = ((hltb['main_story'] > 200.0) | (hltb['completionist'] > 500.0)).fillna(False)\n"
             "hltb['hltb_confidence_tier'] = np.select([ms_pol >= 5, ms_pol >= 2, ms_pol == 1, has_ms & ms_pol.isna()], ['high (5+)', 'medium (2-4)', 'low (1)', 'unverified (polled NaN)'], default='no_main_story')"
         ),
-        data_nuance="Kayıtlar silinmek yerine bayraklanarak Dashboard'da kullanıcının polled >= 3 / >= 5 filtresi ve Median vs Mean kıyaslaması yapabilmesi sağlandı.",
+        data_nuance="Records are flagged rather than dropped so the dashboard supports configurable polled >= 3 / >= 5 filters and transparent Median vs. Mean diagnostics.",
     )
 
     # =========================================================================
@@ -1249,20 +1247,20 @@ def run_cleaning_pipeline(
 
     log_step(
         step_no=16,
-        step_name="Steam İçi Aynı İsimli Çoklu Sürüm/AppID Yönetimi",
+        step_name="Steam Multi-Edition / Duplicate Title Tagging (Canonical AppID)",
         dataset="Steam",
         rows_in=s_in,
         rows_out=len(steam),
         rows_affected=n_non_canonical,
         rows_quarantined=0,
-        problem=f"Steam'de aynı normalize oyun adına sahip {n_non_canonical:,} ek AppID kaydı bulunuyor (ör. Shadow of the Tomb Raider: Definitive Edition 20 farklı AppID ile).",
-        impact="Farklı geliştiricilerin aynı adlı oyunları korunsa da çoklu sürüm/bölge AppID'leri tür doygunluğu ve başarı oranı analizinde aynı oyunu birden fazla kez sayabilir.",
+        problem=f"Steam contains {n_non_canonical:,} additional AppIDs sharing an identical normalized title (e.g., Shadow of the Tomb Raider: Definitive Edition appears under 20 distinct AppIDs).",
+        impact="Multiple regional/bundle AppIDs for the same game can inflate genre saturation denominators and duplicate hit counts.",
         vectorized_code=(
             "steam['duplicate_title_count'] = steam.groupby('norm_name')['app_id'].transform('count')\n"
             "steam = steam.sort_values(['norm_name', 'total_reviews', 'base_price', 'app_id'], ascending=[True, False, False, True])\n"
             "steam['is_canonical_edition'] = ~steam.duplicated(subset=['norm_name'], keep='first')"
         ),
-        data_nuance="Her benzersiz AppID korunarak (app_id.is_unique) en yüksek incelemeli sürüm is_canonical_edition=True işaretlendi.",
+        data_nuance="Every unique AppID is preserved (app_id.is_unique), while the highest-review edition per normalized title is flagged is_canonical_edition=True.",
     )
 
     # =========================================================================
@@ -1338,20 +1336,20 @@ def run_cleaning_pipeline(
 
     log_step(
         step_no=17,
-        step_name="HLTB Tekilleştirme (Karantinalı) ve Doğrulanmış Left Merge (indicator=True)",
+        step_name="HLTB Deduplication (Quarantined) and Validated Left Merge (indicator=True)",
         dataset="Steam + HLTB",
         rows_in=steam_count_before_merge + h_in,
         rows_out=len(merged),
         rows_affected=merge_both_count + int(mask_hltb_dup.sum()),
         rows_quarantined=int(mask_hltb_dup.sum()),
-        problem=f"HLTB'de aynı normalize ada sahip {int(mask_hltb_dup.sum()):,} çoklu platform/sürüm kaydı bulunuyor; tekilleştirme yapılmadan birleştirildiğinde Steam tarafında +3,649 yapay satır patlaması oluşuyor.",
-        impact="Satır çoğalması gelir/oyun sayımlarını bozar; inner join kullanılırsa HLTB'de olmayan 117,000+ Steam oyunu kaybolarak tür doygunluğu analizi çöker.",
+        problem=f"HLTB contains {int(mask_hltb_dup.sum()):,} multi-platform/edition duplicate titles; merging without deduplication triggers a +3,649 row explosion on the Steam catalog.",
+        impact="Row explosion corrupts game counts and revenue statistics, while an inner join would discard 117,000+ Steam titles and introduce severe survivorship bias into genre saturation.",
         vectorized_code=(
             "hltb = hltb.sort_values(['norm_name', '_is_pc', '_has_ms', '_all_pol', '_ms_pol'], ascending=[True, False, False, False, False])\n"
             "hltb_unique = hltb.drop_duplicates(subset=['norm_name'], keep='first')\n"
             "merged = steam.merge(hltb_unique, on='norm_name', how='left', indicator=True, validate='many_to_one')"
         ),
-        data_nuance=f"Left join sonucu: both = {merge_both_count:,} (%{(merge_both_count / len(merged) * 100):.2f}), left_only = {merge_left_only_count:,} (%{(merge_left_only_count / len(merged) * 100):.2f}). Eşleşmeyen hiçbir Steam oyunu kaybolmadı.",
+        data_nuance=f"Left join outcome: both = {merge_both_count:,} ({(merge_both_count / len(merged) * 100):.2f}%), left_only = {merge_left_only_count:,} ({(merge_left_only_count / len(merged) * 100):.2f}%). Zero Steam games were lost.",
     )
 
     # =========================================================================
@@ -1446,21 +1444,21 @@ def run_cleaning_pipeline(
 
     log_step(
         step_no=18,
-        step_name="Nullable Boolean (uses_ai), Analitik Metrikler, Tip Optimizasyonu ve Satır Mutabakatı Assert",
+        step_name="Nullable Boolean (uses_ai), Analytical Features, Dtype Downcasting & Row Accounting Assertions",
         dataset="Merged",
         rows_in=m_in,
         rows_out=len(merged),
         rows_affected=len(merged),
         rows_quarantined=0,
-        problem=f"uses_ai sütununda {uses_ai_nulls} adet NaN yüzünden object tipi oluşuyor; inceleme oranları, Indie/Hit bayrakları ve dolar/saat verimliliği eksik; geniş int64/float64 tipleri Parquet/RAM boyutunu büyütüyor.",
-        impact="Object boolean sütunlar Parquet yazımında ve filtrelemede hata/yavaşlama yaratır; satır mutabakatı doğrulanmazsa sessiz veri kaybı fark edilmez.",
+        problem=f"uses_ai falls back to object dtype due to {uses_ai_nulls} NaNs; derived review ratios, Indie/Hit indicators, and price-per-hour efficiency are missing; wide int64/float64 types inflate RAM and Parquet size.",
+        impact="Object-typed booleans degrade Parquet serialization and filtering, and omitted row-accounting assertions allow silent data loss to go unnoticed.",
         vectorized_code=(
             "merged['uses_ai'] = merged['uses_ai'].astype('boolean')\n"
             "merged['positive_ratio'] = np.where(merged['total_reviews'] > 0, pos / merged['total_reviews'] * 100.0, np.nan)\n"
             "assert raw_steam_count == steam_duplicate_count + len(steam_quarantine_df) + len(merged)\n"
             "assert merged['app_id'].is_unique and pd.api.types.is_string_dtype(merged['app_id'])"
         ),
-        data_nuance=f"Temiz tablo bellek kullanımı {raw_steam_mem_mb:.1f} MiB → {clean_mem_mb:.1f} MiB'ye düştü; {int(merged['is_indie'].sum()):,} Indie oyun ve {int((merged['is_indie'] & merged['is_hit_game']).sum()):,} başarılı Indie hit oyun etiketlendi.",
+        data_nuance=f"Total DataFrame memory dropped from {raw_steam_mem_mb:.1f} MiB to {clean_mem_mb:.1f} MiB; tagged {int(merged['is_indie'].sum()):,} Indie games and {int((merged['is_indie'] & merged['is_hit_game']).sum()):,} Indie hit games.",
     )
 
     audit_log_df = pd.DataFrame(audit_log)

@@ -1,10 +1,10 @@
-"""Indie Oyun Fiyatlandırma ve Tür Doygunluğu Karar Destek Sistemi — Streamlit Web App.
+"""Indie Game Pricing & Genre Saturation Decision Support System — Streamlit Web App.
 
-4 Sekmeli + Tek Sayfa Pipeline Akışı Modlu Yapı:
-1. Ham Veri (Raw Data)
-2. Temizleme & Karantina (Cleaning & Quarantine)
-3. Veritabanı & Parquet (SQLite & Parquet)
-4. Geliştirici Karar Dashboard'u (Decision Dashboard — 5 Grafik + Veri Hikâyeleri + Canlı ntfy.sh)
+4-Tab + Single-Page Pipeline Flow Architecture:
+1. Raw Data
+2. Cleaning & Quarantine
+3. SQLite & Parquet
+4. Developer Decision Dashboard (5 Charts + Dynamic Insights + Pricing Engine + Live ntfy.sh)
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ from src.pipeline.cleaner import DEFAULT_HLTB_PATH, DEFAULT_STEAM_PATH
 from src.pipeline.storage import DEFAULT_DB_PATH, DEFAULT_META_PATH, DEFAULT_PARQUET_PATH
 
 st.set_page_config(
-    page_title="Indie Oyun Karar Destek Sistemi",
+    page_title="Indie Game Decision Support System",
     page_icon="🎮",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -83,7 +83,7 @@ def load_raw_preview(path_str: str, encoding: str = "utf-8", nrows: int = 50) ->
 def load_sqlite_table(table_name: str, limit: int | None = None) -> pd.DataFrame:
     allowed = {"games", "game_genres", "quarantine_records", "cleaning_audit_log", "alert_history"}
     if table_name not in allowed:
-        raise ValueError(f"İzin verilmeyen tablo: {table_name}")
+        raise ValueError(f"Disallowed table name: {table_name}")
     query = f"SELECT * FROM {table_name}"
     if limit is not None:
         query += f" LIMIT {int(limit)}"
@@ -111,12 +111,12 @@ def load_filter_opts() -> dict[str, list[str]]:
 def execute_readonly_sql(query: str) -> pd.DataFrame:
     cleaned = query.strip().rstrip(";").strip()
     if not cleaned:
-        raise ValueError("Sorgu boş olamaz.")
+        raise ValueError("Query cannot be empty.")
     first_kw = cleaned.split()[0].upper()
     if first_kw not in {"SELECT", "WITH", "PRAGMA", "EXPLAIN"}:
-        raise ValueError("Güvenlik kuralı: Yalnızca salt-okunur (SELECT / WITH / PRAGMA / EXPLAIN) sorgular çalıştırılabilir.")
+        raise ValueError("Security rule: Only read-only queries (SELECT / WITH / PRAGMA / EXPLAIN) are allowed.")
     if READ_ONLY_FORBIDDEN.search(cleaned):
-        raise ValueError("Güvenlik kuralı: Veri değiştiren SQL komutları engellendi.")
+        raise ValueError("Security rule: Data-modifying SQL statements are blocked.")
     with sqlite3.connect(f"file:{DEFAULT_DB_PATH}?mode=ro", uri=True) as conn:
         return pd.read_sql_query(cleaned, conn)
 
@@ -131,40 +131,40 @@ def style_ax(ax: plt.Axes) -> None:
 # STAGE RENDERERS (Reusable in BOTH 4-Tab View & Single-Page Pipeline Flow)
 # =============================================================================
 def render_stage_1_raw(meta: dict[str, Any], rs: dict[str, Any]) -> None:
-    st.subheader("1️⃣ Ham Veri Setleri Özeti ve Bellek Şişkinliği Teşhisi")
+    st.subheader("1️⃣ Raw Dataset Overview & Memory Bloat Diagnostics")
 
     c1, c2, c3, c4 = st.columns(4)
     steam_mb = rs.get("steam_file_bytes", 0) / (1024**2)
     hltb_mb = rs.get("hltb_file_bytes", 0) / (1024**2)
     pq_mb = meta.get("parquet_file_bytes", 0) / (1024**2)
-    c1.metric("Steam CSV (games.csv)", f"{steam_mb:.2f} MiB", f"{rs.get('raw_steam_rows', 0):,} satır × {rs.get('raw_steam_cols', 46)} sütun")
-    c2.metric("HLTB CSV (hltb_dataset.csv)", f"{hltb_mb:.2f} MiB", f"{rs.get('raw_hltb_rows', 0):,} satır × {rs.get('raw_hltb_cols', 28)} sütun")
-    c3.metric("Steam Ham RAM Kullanımı", f"{rs.get('raw_steam_mem_mb', 0):.1f} MiB", "About the game + Screenshots = >%67")
-    c4.metric("Temiz Parquet Boyutu", f"{pq_mb:.2f} MiB", f"%{(1 - pq_mb / max(steam_mb, 0.1)) * 100:.1f} disk küçülmesi")
+    c1.metric("Steam CSV (games.csv)", f"{steam_mb:.2f} MiB", f"{rs.get('raw_steam_rows', 0):,} rows × {rs.get('raw_steam_cols', 46)} cols")
+    c2.metric("HLTB CSV (hltb_dataset.csv)", f"{hltb_mb:.2f} MiB", f"{rs.get('raw_hltb_rows', 0):,} rows × {rs.get('raw_hltb_cols', 28)} cols")
+    c3.metric("Raw Steam RAM Footprint", f"{rs.get('raw_steam_mem_mb', 0):.1f} MiB", "About the game + Screenshots > 67%")
+    c4.metric("Clean Parquet Size", f"{pq_mb:.2f} MiB", f"{(1 - pq_mb / max(steam_mb, 0.1)) * 100:.1f}% disk reduction")
 
-    st.markdown("#### Tespit Edilen Başlıca Gerçek Kirlilik Kartları")
+    st.markdown("#### Key Real-World Data Quality Issues Detected")
     k1, k2, k3, k4 = st.columns(4)
-    k1.info("**Oyun Dışı Steam Kaydı**\n\n`10,377` kayıt (8,141 Playtest, 656 Prologue, 1,189 yazılım/video) karantinaya alındı.")
-    k2.warning("**Gerçek 0 vs. Eksik (NaN) Tuzağı**\n\n`151,077` Metacritic=0 (%97.2) ve `130,399` Steam Playtime=0 (%83.9) düzeltildi.")
-    k3.error("**İndirim & Fiyat Çarpıklığı**\n\n`38,280` indirimli oyunda eksik liste fiyatı vektörel geri kazanıldı; `2,242` indirim çelişkisi çözüldü.")
-    k4.info("**HLTB Tarih & Çakışma Kirliliği**\n\n`18,499` bozuk `-00` tarih, `11,168` oyun dışı `type`, tekilleştirmesiz `+3,649` satır patlaması önlendi.")
+    k1.info("**Non-Game Steam Entries**\n\n`10,377` rows (8,141 Playtests, 656 Prologues, 1,189 software/video) moved to quarantine.")
+    k2.warning("**True Zero vs. Missing (NaN) Trap**\n\n`140,695` Metacritic=0 and `120,393` Steam Playtime=0 sentinels converted to `NaN`.")
+    k3.error("**Discount & List Price Distortion**\n\n`37,961` discounted games missing `Initial price` reconstructed vectorially; `2,223` discount conflicts resolved.")
+    k4.info("**HLTB Date & Collision Dirtiness**\n\n`15,566` corrupt `-00` dates, `11,168` non-game types, and a `+3,649` merge row explosion prevented.")
 
     col_bloat, col_info = st.columns([1.2, 1])
     with col_bloat:
         raw_ram_val = float(rs.get("raw_steam_mem_mb", 545.72))
-        clean_ram_val = float(rs.get("clean_mem_mb", 100.61))
+        clean_ram_val = float(rs.get("clean_mem_mb", 100.75))
         bloat_ram_val = max(raw_ram_val - clean_ram_val, 0.0)
-        st.markdown(f"##### Steam Ham RAM vs. Temiz RAM ({raw_ram_val:.1f} MiB → {clean_ram_val:.1f} MiB)")
+        st.markdown(f"##### Steam Raw RAM vs. Clean RAM ({raw_ram_val:.1f} MiB -> {clean_ram_val:.1f} MiB)")
         fig_b, ax_b = plt.subplots(figsize=(7, 3.2))
         bloat_labels = [
-            "Ham Steam CSV (46 sütun)",
-            "Budanan Metin/URL Şişkinliği",
-            "Temiz + Birleştirilmiş Tablo",
+            "Raw Steam CSV (46 cols)",
+            "Pruned Text/URL Bloat",
+            "Clean + Merged Table",
         ]
         bloat_vals = [raw_ram_val, bloat_ram_val, clean_ram_val]
         bloat_colors = ["#ef4444", "#f59e0b", "#10b981"]
         bars = ax_b.barh(bloat_labels[::-1], bloat_vals[::-1], color=bloat_colors[::-1])
-        ax_b.set_xlabel("RAM Kullanımı (MiB)")
+        ax_b.set_xlabel("RAM Usage (MiB)")
         style_ax(ax_b)
         for bar, val in zip(bars, bloat_vals[::-1]):
             ax_b.text(val + raw_ram_val * 0.02, bar.get_y() + bar.get_height() / 2, f"{val:.1f} MiB", va="center", fontsize=9)
@@ -174,40 +174,52 @@ def render_stage_1_raw(meta: dict[str, Any], rs: dict[str, Any]) -> None:
         plt.close(fig_b)
 
     with col_info:
-        st.markdown("##### Okuma Sınırı & Mühendislik Korumaları")
+        st.markdown("##### Read-Boundary & Engineering Safeguards")
         st.markdown(
             """
-            - **ID Koruması:** `AppID` ve HLTB `id` dosya sınırında `dtype="string"` ile okunup Parquet ve SQLite'ta `TEXT/string` olarak korunur.
-            - **Sahte Boşluk (`na_values`):** `-`, `—`, `N/A`, `TBD`, `None` gibi sahte boşluklar okuma anında `NaN` yapılır.
-            - **UTF-8 BOM:** `hltb_dataset.csv` başındaki `\\xef\\xbb\\xbf` baytı `encoding="utf-8-sig"` ile temizlenir.
-            - **Birim & Fiyat Regex+`.map()`:** Süreler saat birimine, fiyatlar USD'ye çevrilir; bilinmeyen birimler tahmin edilmez, `NaN` bırakılır.
+            - **ID Type Protection:** `AppID` and HLTB `id` are locked to `dtype="string"` at the CSV boundary and preserved as `TEXT/string` across Parquet and SQLite.
+            - **Fake Null Normalization (`na_values`):** Tokens like `-`, `—`, `N/A`, `TBD`, and `None` become `NaN` on read.
+            - **UTF-8 BOM Handling:** The leading `\\xef\\xbb\\xbf` byte in `hltb_dataset.csv` is stripped cleanly via `encoding="utf-8-sig"`.
+            - **Regex + `.map()` Unit Parsing:** Durations convert to hours and prices to USD; unknown units are never guessed and remain `NaN`.
             """
         )
 
-    st.markdown("#### Ham Kirli Dosya Önizlemeleri (İlk 50 Satır)")
+    st.markdown("#### Raw Dirty Dataset Previews (First 50 Rows)")
     p1, p2 = st.tabs(["games.csv (Steam)", "hltb_dataset.csv (Playtime)"])
     with p1:
-        raw_steam_preview = load_raw_preview(str(DEFAULT_STEAM_PATH), encoding="utf-8", nrows=50)
-        st.dataframe(raw_steam_preview, width="stretch", height=320)
+        if DEFAULT_STEAM_PATH.exists():
+            raw_steam_preview = load_raw_preview(str(DEFAULT_STEAM_PATH), encoding="utf-8", nrows=50)
+            st.dataframe(raw_steam_preview, width="stretch", height=320)
+        else:
+            st.warning(
+                "Raw file `data/raw/games.csv` (~510 MiB, excluded from GitHub due to the 100 MB file limit) is not present locally. "
+                "Place the Steam Games CSV into `data/raw/games.csv` to preview raw rows or run the full CSV benchmark (see `README.md`)."
+            )
     with p2:
-        raw_hltb_preview = load_raw_preview(str(DEFAULT_HLTB_PATH), encoding="utf-8-sig", nrows=50)
-        st.dataframe(raw_hltb_preview, width="stretch", height=320)
+        if DEFAULT_HLTB_PATH.exists():
+            raw_hltb_preview = load_raw_preview(str(DEFAULT_HLTB_PATH), encoding="utf-8-sig", nrows=50)
+            st.dataframe(raw_hltb_preview, width="stretch", height=320)
+        else:
+            st.warning(
+                "Raw file `data/raw/hltb_dataset.csv` is not present locally. "
+                "Place the HowLongToBeat CSV into `data/raw/hltb_dataset.csv` to preview raw rows (see `README.md`)."
+            )
 
 
 def render_stage_2_cleaning(rs: dict[str, Any], assertions: dict[str, bool]) -> None:
-    st.subheader("2️⃣ 18 Adımlık Vektörel Temizleme Günlüğü ve Karantina Muhasebesi")
+    st.subheader("2️⃣ 18-Step Vectorized Cleaning Audit Log & Quarantine Accounting")
 
     all_passed = all(assertions.values()) if assertions else False
     s_dup = rs.get("steam_duplicate_rows", 0)
     h_dup = rs.get("hltb_duplicate_rows", 0)
     if all_passed:
         st.success(
-            f"✅ Tüm satır mutabakatı (`len(raw) == dup + quarantine + clean`) ve `assert` kontrolleri geçti!  |  "
-            f"Steam: `{rs.get('raw_steam_rows', 0):,} == {s_dup:,} kopya + {rs.get('steam_quarantine_rows', 0):,} karantina + {rs.get('clean_rows', 0):,} temiz`  |  "
-            f"HLTB: `{rs.get('raw_hltb_rows', 0):,} == {h_dup:,} kopya + {rs.get('hltb_quarantine_rows', 0):,} karantina + {rs.get('hltb_unique_rows', 0):,} tekil`"
+            f"✅ All row-accounting (`len(raw) == dup + quarantine + clean`) and integrity `assert` checks passed!  |  "
+            f"Steam: `{rs.get('raw_steam_rows', 0):,} == {s_dup:,} dup + {rs.get('steam_quarantine_rows', 0):,} quarantine + {rs.get('clean_rows', 0):,} clean`  |  "
+            f"HLTB: `{rs.get('raw_hltb_rows', 0):,} == {h_dup:,} dup + {rs.get('hltb_quarantine_rows', 0):,} quarantine + {rs.get('hltb_unique_rows', 0):,} unique`"
         )
     else:
-        st.error("❌ Bir veya daha fazla `assert` kontrolü başarısız!")
+        st.error("❌ One or more `assert` checks failed!")
 
     a_cols = st.columns(len(assertions) if assertions else 1)
     for col_box, (k, v) in zip(a_cols, assertions.items()):
@@ -216,12 +228,12 @@ def render_stage_2_cleaning(rs: dict[str, Any], assertions: dict[str, bool]) -> 
     m_both = rs.get("merge_both_count", rs.get("matched_steam_rows", 0))
     m_left = rs.get("merge_left_only_count", rs.get("clean_rows", 0) - m_both)
     st.info(
-        f"**Tablo Birleştirme (`merge(..., how='left', indicator=True)`):** "
-        f"`both` (Eşleşen) = **{m_both:,}** (%{(m_both / max(rs.get('clean_rows', 1), 1) * 100):.2f}) | "
-        f"`left_only` (HLTB'de kaydı olmayan, korunan Steam oyunları) = **{m_left:,}** (%{(m_left / max(rs.get('clean_rows', 1), 1) * 100):.2f})"
+        f"**Table Merge (`merge(..., how='left', indicator=True)`):** "
+        f"`both` (Matched) = **{m_both:,}** ({(m_both / max(rs.get('clean_rows', 1), 1) * 100):.2f}%) | "
+        f"`left_only` (Unmatched Steam titles preserved) = **{m_left:,}** ({(m_left / max(rs.get('clean_rows', 1), 1) * 100):.2f}%)"
     )
 
-    st.markdown("#### 18 Adımlık Temizleme Denetim Tablosu (`cleaning_audit_log`)")
+    st.markdown("#### 18-Step Cleaning Audit Log (`cleaning_audit_log`)")
     audit_df = load_sqlite_table("cleaning_audit_log")
     st.dataframe(
         audit_df[
@@ -241,15 +253,15 @@ def render_stage_2_cleaning(rs: dict[str, Any], assertions: dict[str, bool]) -> 
         height=390,
     )
 
-    st.markdown("#### Karantina Sebepleri Dağılımı (`quarantine_records`)")
+    st.markdown("#### Quarantine Reason Distribution (`quarantine_records`)")
     q_sum = load_quarantine_summary()
     fig_q, ax_q = plt.subplots(figsize=(10, 4.4))
     q_plot = q_sum.head(14).iloc[::-1]
     labels_q = q_plot["source_dataset"] + " | " + q_plot["quarantine_reason"]
     colors_q = ["#ef4444" if s == "steam" else "#6366f1" for s in q_plot["source_dataset"]]
     bars_q = ax_q.barh(labels_q, q_plot["row_count"], color=colors_q)
-    ax_q.set_xlabel("Karantinaya Alınan Satır Sayısı")
-    ax_q.set_title("Kaynak ve Sebebe Göre Karantina Dağılımı (Kırmızı: Steam, Mor: HLTB)")
+    ax_q.set_xlabel("Quarantined Row Count")
+    ax_q.set_title("Quarantine Distribution by Source & Reason (Red: Steam, Purple: HLTB)")
     style_ax(ax_q)
     max_q = int(q_plot["row_count"].max()) if not q_plot.empty else 1
     for bar, val in zip(bars_q, q_plot["row_count"]):
@@ -259,19 +271,19 @@ def render_stage_2_cleaning(rs: dict[str, Any], assertions: dict[str, bool]) -> 
     st.pyplot(fig_q)
     plt.close(fig_q)
 
-    st.markdown("#### Filtrelenebilir Karantina Kayıtları Tablosu")
+    st.markdown("#### Filterable Quarantine Explorer")
     qf1, qf2, qf3 = st.columns([1, 1.5, 1.5])
-    sel_src = qf1.selectbox("Kaynak Veri Seti", ["Tümü", "steam", "hltb"], key="q_src_sel")
-    reasons_available = ["Tümü"] + sorted(q_sum["quarantine_reason"].unique().tolist())
-    sel_reason = qf2.selectbox("Karantina Sebebi", reasons_available, key="q_reason_sel")
-    search_q = qf3.text_input("Oyun Adında Ara", placeholder="Örn. Playtest, Demo, Monopoly...", key="q_search_inp")
+    sel_src = qf1.selectbox("Source Dataset", ["All", "steam", "hltb"], key="q_src_sel")
+    reasons_available = ["All"] + sorted(q_sum["quarantine_reason"].unique().tolist())
+    sel_reason = qf2.selectbox("Quarantine Reason", reasons_available, key="q_reason_sel")
+    search_q = qf3.text_input("Search Game Title", placeholder="e.g., Playtest, Demo, Monopoly...", key="q_search_inp")
 
     where_clauses = []
     params: list[Any] = []
-    if sel_src != "Tümü":
+    if sel_src != "All":
         where_clauses.append("source_dataset = ?")
         params.append(sel_src)
-    if sel_reason != "Tümü":
+    if sel_reason != "All":
         where_clauses.append("quarantine_reason = ?")
         params.append(sel_reason)
     if search_q.strip():
@@ -287,32 +299,32 @@ def render_stage_2_cleaning(rs: dict[str, Any], assertions: dict[str, bool]) -> 
             conn,
             params=params,
         )
-    st.caption(f"Filtreye uyan toplam karantina kaydı: **{q_total_filtered:,}** (ilk {len(q_sample)} kayıt gösteriliyor)")
+    st.caption(f"Total matching quarantined records: **{q_total_filtered:,}** (displaying first {len(q_sample)} rows)")
     st.dataframe(q_sample, width="stretch", height=300)
 
 
 def render_stage_3_storage(table_counts: dict[str, int]) -> None:
-    st.subheader("3️⃣ SQLite İlişkisel Veritabanı ve Seçici Parquet Performans Paneli")
+    st.subheader("3️⃣ SQLite Relational Warehouse & Selective Parquet Performance Panel")
 
     t_cols = st.columns(5)
     for box, tname in zip(t_cols, ["games", "game_genres", "quarantine_records", "cleaning_audit_log", "alert_history"]):
-        box.metric(f"SQLite: {tname}", f"{table_counts.get(tname, 0):,} satır")
+        box.metric(f"SQLite: {tname}", f"{table_counts.get(tname, 0):,} rows")
 
-    st.markdown("#### 1. SQLite Tablo İnceleyici ve Salt-Okunur SQL Sorgu Alanı")
+    st.markdown("#### 1. SQLite Table Explorer & Read-Only SQL Console")
     col_tbl, col_sql = st.columns([1, 1.4])
     with col_tbl:
         chosen_table = st.selectbox(
-            "İncelenecek Tablo",
+            "Select Table",
             ["games", "game_genres", "quarantine_records", "cleaning_audit_log", "alert_history"],
             key="sql_tbl_sel",
         )
-        preview_limit = st.slider("Önizleme satır limiti", 10, 200, 50, step=10, key="sql_lim_slider")
+        preview_limit = st.slider("Preview row limit", 10, 200, 50, step=10, key="sql_lim_slider")
         tbl_df = load_sqlite_table(chosen_table, limit=preview_limit)
         st.dataframe(tbl_df, width="stretch", height=320)
 
     with col_sql:
         presets = {
-            "Indie Tür Başarı Oranları (game_genres)": (
+            "Indie Genre Success Rates (game_genres)": (
                 "SELECT genre,\n"
                 "       COUNT(*) AS total_indie,\n"
                 "       SUM(is_hit_game) AS hit_games,\n"
@@ -325,14 +337,14 @@ def render_stage_3_storage(table_counts: dict[str, int]) -> None:
                 "ORDER BY success_rate_pct DESC\n"
                 "LIMIT 15"
             ),
-            "Rekonstrükte Edilmiş Liste Fiyatı Örnekleri": (
+            "Reconstructed List Price Examples": (
                 "SELECT app_id, name, price AS discounted_price, effective_discount, base_price, price_band\n"
                 "FROM games\n"
                 "WHERE is_price_reconstructed = 1\n"
                 "ORDER BY effective_discount DESC, total_reviews DESC\n"
                 "LIMIT 20"
             ),
-            "En İyi Dolar/Saat Değerli Indie Oyunlar (polled >= 10)": (
+            "Best Dollar-Per-Hour Indie Games (polled >= 10)": (
                 "SELECT app_id, name, base_price, ROUND(hltb_main_story, 1) AS main_story_h,\n"
                 "       ROUND(price_per_hour, 2) AS usd_per_hour, total_reviews, ROUND(positive_ratio, 1) AS pos_pct\n"
                 "FROM games\n"
@@ -340,27 +352,33 @@ def render_stage_3_storage(table_counts: dict[str, int]) -> None:
                 "ORDER BY price_per_hour ASC\n"
                 "LIMIT 20"
             ),
-            "SQLite Tablo Şeması (PRAGMA table_info)": "PRAGMA table_info(games)",
+            "SQLite Table Schema (PRAGMA table_info)": "PRAGMA table_info(games)",
         }
-        sel_preset = st.selectbox("Hazır Salt-Okunur SQL Sorgusu Seç", list(presets.keys()), key="sql_preset_sel")
-        sql_input = st.text_area("Salt-Okunur SQL Sorgusu (`SELECT / WITH / PRAGMA`)", value=presets[sel_preset], height=145, key="sql_area")
-        if st.button("Sorguyu Çalıştır (Salt-Okunur)", type="primary", key="sql_run_btn"):
+        sel_preset = st.selectbox("Choose Preset Read-Only SQL Query", list(presets.keys()), key="sql_preset_sel")
+        sql_input = st.text_area("Read-Only SQL Query (`SELECT / WITH / PRAGMA`)", value=presets[sel_preset], height=145, key="sql_area")
+        if st.button("Run Query (Read-Only)", type="primary", key="sql_run_btn"):
             try:
                 res_sql = execute_readonly_sql(sql_input)
-                st.success(f"Sorgu başarıyla çalıştı — {len(res_sql):,} satır döndü.")
+                st.success(f"Query succeeded — {len(res_sql):,} rows returned.")
                 st.dataframe(res_sql, width="stretch", height=220)
             except Exception as exc:
-                st.error(f"SQL Hatası: {exc}")
+                st.error(f"SQL Error: {exc}")
 
     st.divider()
-    st.markdown("#### 2. Canlı Parquet Bonusu Kıyaslaması (`parquet_reader.py`: Ham CSV vs. Tam Parquet vs. Seçici Parquet)")
+    st.markdown("#### 2. Live Parquet Bonus Benchmark (`parquet_reader.py`: Raw CSV vs. Full Parquet vs. Selective Parquet)")
     st.caption(
-        "`pd.read_parquet(path, columns=[...], filters=[...])` ile PyArrow sütun budama (column pruning) ve satır grubu filtreleme (predicate pushdown) kazanımını canlı ölçün."
+        "Measure real-time PyArrow column pruning (`columns=[...]`) and predicate pushdown (`filters=[...]`) latency and RAM savings."
     )
 
-    if st.button("⚡ Canlı CSV vs. Seçici Parquet Benchmark Çalıştır", type="primary", key="bench_run_btn"):
-        with st.spinner("510 MiB ham CSV, Tam Parquet ve Seçici Parquet canlı ölçülüyor..."):
-            st.session_state["bench_df"] = benchmark_csv_vs_parquet(DEFAULT_STEAM_PATH, DEFAULT_PARQUET_PATH)
+    if st.button("⚡ Run Live CSV vs. Selective Parquet Benchmark", type="primary", key="bench_run_btn"):
+        if not DEFAULT_STEAM_PATH.exists():
+            st.warning(
+                "Raw file `data/raw/games.csv` is not present locally (~510 MiB, excluded from GitHub). "
+                "Place `games.csv` into `data/raw/` to run the live Raw CSV vs. Parquet benchmark (see `README.md`)."
+            )
+        else:
+            with st.spinner("Benchmarking 510 MiB Raw CSV, Full Parquet, and Selective Parquet..."):
+                st.session_state["bench_df"] = benchmark_csv_vs_parquet(DEFAULT_STEAM_PATH, DEFAULT_PARQUET_PATH)
 
     if "bench_df" in st.session_state:
         bdf = st.session_state["bench_df"]
@@ -369,8 +387,8 @@ def render_stage_3_storage(table_counts: dict[str, int]) -> None:
         with fb1:
             fig_t, ax_t = plt.subplots(figsize=(6, 3.2))
             bars_t = ax_t.barh(bdf["mode"][::-1], bdf["read_time_ms"][::-1], color=["#10b981", "#3b82f6", "#ef4444"])
-            ax_t.set_xlabel("Okuma Süresi (ms)")
-            ax_t.set_title("Okuma Hızı Kıyaslaması (Daha Düşük = Daha İyi)")
+            ax_t.set_xlabel("Read Latency (ms)")
+            ax_t.set_title("Read Speed Comparison (Lower = Better)")
             style_ax(ax_t)
             mx_t = float(bdf["read_time_ms"].max())
             for b, v in zip(bars_t, bdf["read_time_ms"][::-1]):
@@ -382,8 +400,8 @@ def render_stage_3_storage(table_counts: dict[str, int]) -> None:
         with fb2:
             fig_m, ax_m = plt.subplots(figsize=(6, 3.2))
             bars_m = ax_m.barh(bdf["mode"][::-1], bdf["memory_mb"][::-1], color=["#10b981", "#3b82f6", "#ef4444"])
-            ax_m.set_xlabel("RAM Kullanımı (MiB)")
-            ax_m.set_title("Bellek Tüketimi Kıyaslaması (Daha Düşük = Daha İyi)")
+            ax_m.set_xlabel("RAM Usage (MiB)")
+            ax_m.set_title("Memory Footprint Comparison (Lower = Better)")
             style_ax(ax_m)
             mx_m = float(bdf["memory_mb"].max())
             for b, v in zip(bars_m, bdf["memory_mb"][::-1]):
@@ -393,47 +411,47 @@ def render_stage_3_storage(table_counts: dict[str, int]) -> None:
             st.pyplot(fig_m)
             plt.close(fig_m)
     else:
-        st.info("Yukarıdaki butona basarak 510 MiB ham CSV ile Seçici Parquet arasındaki gerçek okuma süresi (`ms`) ve bellek (`MiB`) farkını canlı ölçebilirsiniz.")
+        st.info("Click the button above to benchmark real read latency (`ms`) and memory usage (`MiB`) across Raw CSV, Full Parquet, and Selective Parquet.")
 
 
 def render_stage_4_dashboard() -> None:
-    st.subheader("4️⃣ Geliştirici Karar Dashboard'u (Tüm Grafikler Seçici Parquet Üzerinden Beslenir)")
+    st.subheader("4️⃣ Developer Decision Dashboard (Powered by Selective Parquet Reads)")
 
     opts = load_filter_opts()
-    genre_options = ["Tüm Indie Türleri"] + [g for g in opts["genres"] if g != "Indie"][:20]
+    genre_options = ["All Indie Genres"] + [g for g in opts["genres"] if g != "Indie"][:20]
     band_options = opts["price_bands"]
 
     fc1, fc2, fc3, fc4 = st.columns([1.2, 1.8, 1.0, 1.0])
-    selected_genre = fc1.selectbox("Hedef Indie Alt Türü", genre_options, index=0, key="dash_genre_sel")
-    selected_bands = fc2.multiselect("Fiyat Bandı Filtresi (Boş = Tümü)", band_options, default=[], key="dash_band_ms")
-    min_polled = fc3.selectbox("HLTB Minimum Oy (polled)", [1, 3, 5, 10], index=1, key="dash_polled_sel")
-    exclude_outliers_hex = fc4.checkbox("Uç Değerleri Hariç Tut (Hexbin)", value=True, key="dash_out_chk")
+    selected_genre = fc1.selectbox("Target Indie Sub-Genre", genre_options, index=0, key="dash_genre_sel")
+    selected_bands = fc2.multiselect("Price Band Filter (Empty = All)", band_options, default=[], key="dash_band_ms")
+    min_polled = fc3.selectbox("HLTB Minimum Votes (polled)", [1, 3, 5, 10], index=1, key="dash_polled_sel")
+    exclude_outliers_hex = fc4.checkbox("Exclude Outliers (Hexbin)", value=True, key="dash_out_chk")
 
     active_bands = selected_bands if selected_bands else None
 
-    # Median vs. Mean KPI strip for Price, Reviews & Owners (Statistical Accuracy!)
+    # Median vs. Mean KPI strip for Price, Reviews & Owners
     dist_stats = read_indie_distribution_stats(DEFAULT_PARQUET_PATH, genre=selected_genre, price_bands=active_bands)
     dm1, dm2, dm3, dm4 = st.columns(4)
-    dm1.metric("Seçili Indie Evreni", f"{dist_stats['count']:,} oyun", f"Tür: {selected_genre}")
+    dm1.metric("Selected Indie Universe", f"{dist_stats['count']:,} games", f"Genre: {selected_genre}")
     dm2.metric(
-        "Ücretli Fiyat (Medyan vs. Ort.)",
-        f"${dist_stats['price_median']:.2f} medyan",
-        f"Ortalama: ${dist_stats['price_mean']:.2f}",
+        "Paid List Price (Median vs. Mean)",
+        f"${dist_stats['price_median']:.2f} median",
+        f"Mean: ${dist_stats['price_mean']:.2f}",
     )
     dm3.metric(
-        "İnceleme Sayısı (Medyan vs. Ort.)",
-        f"{dist_stats['reviews_median']:.0f} medyan",
-        f"Ortalama: {dist_stats['reviews_mean']:,.1f} (uç değer etkisi)",
+        "Review Count (Median vs. Mean)",
+        f"{dist_stats['reviews_median']:.0f} median",
+        f"Mean: {dist_stats['reviews_mean']:,.1f} (outlier skew)",
     )
     dm4.metric(
-        "Tahmini Sahiplik (Medyan vs. Ort.)",
-        f"{dist_stats['owners_median']:,.0f} medyan",
-        f"Ortalama: {dist_stats['owners_mean']:,.0f}",
+        "Est. Owners (Median vs. Mean)",
+        f"{dist_stats['owners_median']:,.0f} median",
+        f"Mean: {dist_stats['owners_mean']:,.0f}",
     )
 
     # --- CHART 1: Genre Saturation & Success Rate with Explicit Denominators ---
     st.markdown("---")
-    st.markdown("### 1. Tür Doygunluğu ve Paydalı Başarı Oranları (`>= 1000 inceleme ve >= %80 olumlu`)")
+    st.markdown("### 1. Genre Saturation & Denominator-Labeled Hit Rates (`>= 1,000 reviews & >= 80% positive`)")
     sat_df = read_genre_saturation(
         DEFAULT_PARQUET_PATH,
         price_bands=active_bands,
@@ -442,14 +460,14 @@ def render_stage_4_dashboard() -> None:
         exclude_indie_tag=True,
     )
     if sat_df.empty:
-        st.warning("Seçili filtreler için yeterli tür verisi bulunamadı.")
+        st.warning("Not enough genre data available for the selected filters.")
     else:
         top_sat = sat_df.head(14).iloc[::-1]
         fig1, ax1 = plt.subplots(figsize=(11, 5.2))
         colors_1 = ["#10b981" if g == selected_genre else "#3b82f6" for g in top_sat["genre"]]
         bars1 = ax1.barh(top_sat["genre"], top_sat["success_rate_pct"], color=colors_1)
-        ax1.set_xlabel("Başarı Oranı (%) — [Başarılı Oyun / Toplam Indie Oyun]")
-        ax1.set_title("Indie Alt Türlerinde Paydalı Başarı Oranları (En Az 100 Oyunlu Türler)")
+        ax1.set_xlabel("Hit Success Rate (%) — [Hit Games / Total Indie Games]")
+        ax1.set_title("Indie Sub-Genre Success Rates with Sample Denominators (>= 100 Games)")
         style_ax(ax1)
         max_sr = float(top_sat["success_rate_pct"].max())
         for bar, lbl, val in zip(bars1, top_sat["rate_label"], top_sat["success_rate_pct"]):
@@ -462,21 +480,21 @@ def render_stage_4_dashboard() -> None:
         best_g = sat_df.iloc[0]
         worst_g = sat_df.iloc[-1]
         st.success(
-            f"**💡 Veri Hikâyesi & Geliştirici Kararı:** Seçili filtrede en yüksek hit başarı oranı **`{best_g['genre']}`** türünde "
-            f"(**{best_g['rate_label']}**, medyan liste fiyatı **${best_g['median_price']:.2f}**), en düşük oran ise **`{worst_g['genre']}`** türünde "
-            f"(**{worst_g['rate_label']}**). Paydalar birlikte okunduğunda yüksek rekabetli genel türler yerine daha derin mekanikli alt türlere odaklanmak hit şansını belirgin biçimde artırır."
+            f"**💡 Data Story & Developer Takeaway:** Under the active filters, **`{best_g['genre']}`** achieves the highest hit rate "
+            f"(**{best_g['rate_label']}**, median list price **${best_g['median_price']:.2f}**), whereas **`{worst_g['genre']}`** records the lowest "
+            f"(**{worst_g['rate_label']}**). Reading percentages alongside exact denominators reveals that mechanically deeper sub-genres consistently outperform overcrowded general tags."
         )
 
     # --- CHART 2: Raw Hit Count vs. Success Rate per 100 Games (2-Panel Comparison) ---
     st.markdown("---")
-    st.markdown("### 2. Ham Sayı vs. 100 Oyun Başına Başarı Oranı (2 Panelli Yanılgı Kıyaslaması)")
+    st.markdown("### 2. Raw Hit Count vs. Hits per 100 Games (2-Panel Volume Bias Comparison)")
     if not sat_df.empty:
         comp_df = sat_df.sort_values("hit_games", ascending=False).head(12).iloc[::-1]
         fig2, (ax2l, ax2r) = plt.subplots(1, 2, figsize=(12, 5.0), sharey=True)
 
         bars2l = ax2l.barh(comp_df["genre"], comp_df["hit_games"], color="#f59e0b")
-        ax2l.set_title("Ham Başarılı Oyun Sayısı (Mutlak Adet)")
-        ax2l.set_xlabel("Başarılı Oyun Adedi")
+        ax2l.set_title("Raw Hit Game Count (Absolute Volume)")
+        ax2l.set_xlabel("Number of Hit Games")
         style_ax(ax2l)
         mx_h = float(comp_df["hit_games"].max())
         for bar, val, tot in zip(bars2l, comp_df["hit_games"], comp_df["total_games"]):
@@ -484,8 +502,8 @@ def render_stage_4_dashboard() -> None:
         ax2l.set_xlim(0, mx_h * 1.32)
 
         bars2r = ax2r.barh(comp_df["genre"], comp_df["hits_per_100"], color="#10b981")
-        ax2r.set_title("100 Oyun Başına Başarı Oranı (Normalize Şans)")
-        ax2r.set_xlabel("Her 100 Indie Oyundan Başarılı Olan")
+        ax2r.set_title("Hit Rate per 100 Games (Normalized Odds)")
+        ax2r.set_xlabel("Hits per 100 Indie Releases")
         style_ax(ax2r)
         mx_r = float(comp_df["hits_per_100"].max())
         for bar, val in zip(bars2r, comp_df["hits_per_100"]):
@@ -499,14 +517,14 @@ def render_stage_4_dashboard() -> None:
         top_raw = comp_df.iloc[-1]
         top_norm = comp_df.sort_values("hits_per_100", ascending=False).iloc[0]
         st.info(
-            f"**💡 Veri Hikâyesi & Geliştirici Kararı:** Ham hit sayısında **`{top_raw['genre']}`** (**{int(top_raw['hit_games']):,}** hit) "
-            f"zirvede görünse de toplam `{int(top_raw['total_games']):,}` oyun içinde şansı **100 oyunda {top_raw['hits_per_100']:.2f}**'dir. "
-            f"Buna karşın **`{top_norm['genre']}`** türü **100 oyunda {top_norm['hits_per_100']:.2f}** oranıyla daha az doygun ve daha yüksek başarı olasılıklı bir pazar sunar."
+            f"**💡 Data Story & Developer Takeaway:** **`{top_raw['genre']}`** leads in raw hit count (**{int(top_raw['hit_games']):,}** hits), "
+            f"yet across `{int(top_raw['total_games']):,}` competing releases its normalized odds are only **{top_raw['hits_per_100']:.2f} per 100 games**. "
+            f"By contrast, **`{top_norm['genre']}`** delivers **{top_norm['hits_per_100']:.2f} hits per 100 games**, proving why raw volume alone misleads genre selection."
         )
 
     # --- CHART 3: Price vs. Playtime (Hexbin vs. Scatter Toggle) ---
     st.markdown("---")
-    st.markdown("### 3. Fiyat vs. Oynanış Süresi (`Hexbin` vs. `Scatter` Overplotting Kıyaslaması)")
+    st.markdown("### 3. Price vs. Playtime (`Hexbin` vs. `Scatter` Overplotting Comparison)")
     hex_df = read_price_vs_playtime(
         DEFAULT_PARQUET_PATH,
         min_polled=min_polled,
@@ -518,36 +536,36 @@ def render_stage_4_dashboard() -> None:
     )
     h_ctrl1, h_ctrl2 = st.columns([1.4, 2.0])
     plot_mode = h_ctrl1.radio(
-        "Görünüm Modu",
-        ["Hexbin (gridsize=20, mincnt=1)", "Scatter (Overplotting)", "Yan Yana Kıyasla"],
+        "View Mode",
+        ["Hexbin (gridsize=20, mincnt=1)", "Scatter (Overplotting)", "Side-by-Side Comparison"],
         horizontal=True,
         key="hex_mode_radio",
     )
     h_ctrl2.info(
-        f"Seçici Parquet ile yüklenen ücretli Indie oyun: **{len(hex_df):,}** "
-        f"(Tür: `{selected_genre}`, `polled >= {min_polled}`). "
-        f"Medyan Fiyat: **${hex_df['base_price'].median():.2f}** | Medyan Süre: **{hex_df['hltb_main_story'].median():.1f} saat** | "
-        f"Medyan $/Saat: **${hex_df['price_per_hour'].median():.2f}**"
+        f"Paid Indie games loaded via Selective Parquet: **{len(hex_df):,}** "
+        f"(Genre: `{selected_genre}`, `polled >= {min_polled}`). "
+        f"Median Price: **${hex_df['base_price'].median():.2f}** | Median Main Story: **{hex_df['hltb_main_story'].median():.1f} hrs** | "
+        f"Median $/Hr: **${hex_df['price_per_hour'].median():.2f}**"
         if not hex_df.empty
-        else "Seçili filtreler için eşleşen ücretli Indie oyun bulunamadı."
+        else "No matching paid Indie games found for the selected filters."
     )
 
     if not hex_df.empty:
         x_hrs = hex_df["hltb_main_story"].to_numpy()
         y_prc = hex_df["base_price"].to_numpy()
 
-        if plot_mode == "Yan Yana Kıyasla":
+        if plot_mode == "Side-by-Side Comparison":
             fig3, (ax3a, ax3b) = plt.subplots(1, 2, figsize=(12.5, 4.8), sharey=True)
             hb = ax3a.hexbin(x_hrs, y_prc, gridsize=20, mincnt=1, cmap="viridis")
-            fig3.colorbar(hb, ax=ax3a, label="Oyun Yoğunluğu")
-            ax3a.set_title("Hexbin (gridsize=20, mincnt=1) — Yoğunluk Net")
-            ax3a.set_xlabel("HLTB Main Story Süresi (Saat)")
-            ax3a.set_ylabel("Liste Fiyatı ($ base_price)")
+            fig3.colorbar(hb, ax=ax3a, label="Game Density")
+            ax3a.set_title("Hexbin (gridsize=20, mincnt=1) — Clear Density")
+            ax3a.set_xlabel("HLTB Main Story Duration (Hours)")
+            ax3a.set_ylabel("List Price ($ base_price)")
             ax3a.grid(True, linestyle="--", alpha=0.2)
 
             ax3b.scatter(x_hrs, y_prc, alpha=0.35, s=14, color="#3b82f6", edgecolors="none")
-            ax3b.set_title("Standart Scatter — Overplotting Yığılması")
-            ax3b.set_xlabel("HLTB Main Story Süresi (Saat)")
+            ax3b.set_title("Standard Scatter — Overplotting Clutter")
+            ax3b.set_xlabel("HLTB Main Story Duration (Hours)")
             ax3b.grid(True, linestyle="--", alpha=0.2)
             fig3.tight_layout()
             st.pyplot(fig3)
@@ -556,15 +574,15 @@ def render_stage_4_dashboard() -> None:
             fig3, ax3 = plt.subplots(figsize=(10.5, 4.8))
             if plot_mode.startswith("Hexbin"):
                 hb = ax3.hexbin(x_hrs, y_prc, gridsize=20, mincnt=1, cmap="viridis")
-                fig3.colorbar(hb, ax=ax3, label="Hücredeki Oyun Sayısı")
-                ax3.set_title(f"Fiyat vs. Ana Hikaye Süresi — Hexbin Yoğunluk Haritası (n={len(hex_df):,})")
+                fig3.colorbar(hb, ax=ax3, label="Games per Bin")
+                ax3.set_title(f"Price vs. Main Story Duration — Hexbin Density Map (n={len(hex_df):,})")
             else:
                 ax3.scatter(x_hrs, y_prc, alpha=0.30, s=16, color="#2563eb", edgecolors="none")
-                ax3.set_title(f"Fiyat vs. Ana Hikaye Süresi — Scatter Görünümü / Overplotting (n={len(hex_df):,})")
-            ax3.axvline(float(np.median(x_hrs)), color="#ef4444", linestyle="--", linewidth=1.3, label=f"Medyan Süre ({np.median(x_hrs):.1f}s)")
-            ax3.axhline(float(np.median(y_prc)), color="#f59e0b", linestyle="--", linewidth=1.3, label=f"Medyan Fiyat (${np.median(y_prc):.2f})")
-            ax3.set_xlabel("HLTB Main Story Süresi (Saat)")
-            ax3.set_ylabel("Liste Fiyatı ($ base_price)")
+                ax3.set_title(f"Price vs. Main Story Duration — Scatter View / Overplotting (n={len(hex_df):,})")
+            ax3.axvline(float(np.median(x_hrs)), color="#ef4444", linestyle="--", linewidth=1.3, label=f"Median Duration ({np.median(x_hrs):.1f}h)")
+            ax3.axhline(float(np.median(y_prc)), color="#f59e0b", linestyle="--", linewidth=1.3, label=f"Median Price (${np.median(y_prc):.2f})")
+            ax3.set_xlabel("HLTB Main Story Duration (Hours)")
+            ax3.set_ylabel("List Price ($ base_price)")
             ax3.legend(loc="upper right")
             ax3.grid(True, linestyle="--", alpha=0.2)
             fig3.tight_layout()
@@ -575,17 +593,16 @@ def render_stage_4_dashboard() -> None:
         med_h = float(np.median(x_hrs))
         p75_p = float(np.percentile(y_prc, 75))
         st.success(
-            f"**💡 Veri Hikâyesi & Geliştirici Kararı:** Hexbin yoğunluk merkezi, ücretli Indie oyunların büyük kısmının "
-            f"**{med_h:.1f} saat** civarında ana hikaye süresi ve **${med_p:.2f}–${p75_p:.2f}** fiyat bandında kümelendiğini gösteriyor. "
-            f"Benzer süreli bir oyun için fiyatınızı **${med_p:.2f}** medyanı etrafında (saat başı **~${hex_df['price_per_hour'].median():.2f}**) "
-            f"konumlandırmak, üst dilime çıkarken içerik süresi veya tekrar oynanabilirlik desteği eklemek en güvenli fiyatlama stratejisidir."
+            f"**💡 Data Story & Developer Takeaway:** The Hexbin density core shows most paid Indie games cluster around "
+            f"**{med_h:.1f} hours** of main story content and **${med_p:.2f}–${p75_p:.2f}** in list price. "
+            f"Anchoring launch pricing near the **${med_p:.2f}** median (~**${hex_df['price_per_hour'].median():.2f}/hour**) maximizes conversion, while stepping into higher tiers requires stronger replayability or content depth."
         )
 
     # --- CHART 4: Promised (HLTB) vs. Actual (Steam) Playtime — Median vs. Mean ---
     st.markdown("---")
-    st.markdown("### 4. Vaat Edilen Süre (HLTB) vs. Gerçek Oynama Süresi (`Median` vs. `Mean`)")
+    st.markdown("### 4. Promised Playtime (HLTB) vs. Actual Playtime (Steam) — `Median` vs. `Mean`")
     show_clean_pva = st.checkbox(
-        "MMO/Idle & Steam Bot Aykırı Değerlerini Çıkar (Kapalıyken Mean'in Nasıl Şiştiğini Görün)",
+        "Exclude MMO/Idle & Steam Bot Outliers (Unchecked reveals how extreme outliers inflate the Mean)",
         value=False,
         key="pva_clean_chk",
     )
@@ -597,27 +614,27 @@ def render_stage_4_dashboard() -> None:
         exclude_outliers=show_clean_pva,
     )
     if pva_df.empty:
-        st.warning("Seçili filtreler için hem HLTB hem Steam oynama süresi bulunan kayıt yok.")
+        st.warning("No games have both HLTB and Steam playtime records under the selected filters.")
     else:
         fig4, (ax4a, ax4b) = plt.subplots(1, 2, figsize=(12.5, 4.6))
         x_idx = np.arange(len(pva_df))
         w = 0.36
 
-        ax4a.bar(x_idx - w / 2, pva_df["hltb_median"], width=w, label="HLTB Medyan (Vaat)", color="#10b981")
-        ax4a.bar(x_idx + w / 2, pva_df["steam_median"], width=w, label="Steam Medyan (Gerçek)", color="#3b82f6")
+        ax4a.bar(x_idx - w / 2, pva_df["hltb_median"], width=w, label="HLTB Median (Promised)", color="#10b981")
+        ax4a.bar(x_idx + w / 2, pva_df["steam_median"], width=w, label="Steam Median (Actual)", color="#3b82f6")
         ax4a.set_xticks(x_idx)
         ax4a.set_xticklabels(pva_df["price_band"], rotation=25, ha="right", fontsize=8.5)
-        ax4a.set_ylabel("Saat")
-        ax4a.set_title("MEDYAN Kıyaslaması (Aykırı Değerlere Dayanıklı)")
+        ax4a.set_ylabel("Hours")
+        ax4a.set_title("MEDIAN Comparison (Outlier-Resistant)")
         ax4a.legend()
         ax4a.grid(axis="y", linestyle="--", alpha=0.25)
 
-        ax4b.bar(x_idx - w / 2, pva_df["hltb_mean"], width=w, label="HLTB Ortalama (Mean)", color="#f59e0b")
-        ax4b.bar(x_idx + w / 2, pva_df["steam_mean"], width=w, label="Steam Ortalama (Mean)", color="#ef4444")
+        ax4b.bar(x_idx - w / 2, pva_df["hltb_mean"], width=w, label="HLTB Mean", color="#f59e0b")
+        ax4b.bar(x_idx + w / 2, pva_df["steam_mean"], width=w, label="Steam Mean", color="#ef4444")
         ax4b.set_xticks(x_idx)
         ax4b.set_xticklabels(pva_df["price_band"], rotation=25, ha="right", fontsize=8.5)
-        ax4b.set_ylabel("Saat")
-        ax4b.set_title("ORTALAMA (Mean) Kıyaslaması (MMO/Idle/Bot Şişirmesi)")
+        ax4b.set_ylabel("Hours")
+        ax4b.set_title("MEAN Comparison (MMO/Idle/Bot Inflation)")
         ax4b.legend()
         ax4b.grid(axis="y", linestyle="--", alpha=0.25)
 
@@ -628,14 +645,14 @@ def render_stage_4_dashboard() -> None:
 
         avg_med_gap = float((pva_df["steam_mean"] / pva_df["steam_median"].replace(0, np.nan)).median())
         st.warning(
-            f"**💡 Veri Hikâyesi & Geliştirici Kararı:** Steam **ortalama (mean)** oynama süresi, idle/bot ve sonsuz oyun uç değerleri nedeniyle "
-            f"**medyanın yaklaşık {avg_med_gap:.1f} katı** çıkıyor. Oyun süresi ve fiyat hedefi belirlerken asla ortalamaya değil **medyana** bakılmalı; "
-            f"ayrıca Steam gerçek medyan oynama süresinin çoğu bantta HLTB bitirme süresinin altında kalması, oyuncuların çoğunun ilk 2–5 saatte karar verdiğini (ve erken oyun temposunun kritik olduğunu) kanıtlar."
+            f"**💡 Data Story & Developer Takeaway:** Steam **mean** playtime is roughly **{avg_med_gap:.1f}x higher than the median** "
+            f"due to idling bots and endless titles. Always benchmark duration and pricing targets on **medians**, not means; "
+            f"moreover, actual Steam median playtime trails HLTB completion time across most tiers, proving that early-game pacing in the first 2–5 hours drives player retention and reviews."
         )
 
     # --- CHART 5: Unbroken Monthly Indie Release Trend (resample("ME")) ---
     st.markdown("---")
-    st.markdown("### 5. Aylık Indie Oyun Çıkış Trendi (`resample('ME')` — Kesintisiz Zaman Serisi)")
+    st.markdown("### 5. Monthly Indie Release Trend (`resample('ME')` — Unbroken Time Series)")
     trend_df = read_monthly_release_trend(
         DEFAULT_PARQUET_PATH,
         genre=selected_genre,
@@ -643,17 +660,17 @@ def render_stage_4_dashboard() -> None:
         start_year=2010,
     )
     if trend_df.empty:
-        st.warning("Seçili filtreler için aylık çıkış verisi bulunamadı.")
+        st.warning("No monthly release data available for the selected filters.")
     else:
         zero_months = int((trend_df["release_count"] == 0).sum())
         fig5, ax5 = plt.subplots(figsize=(11.5, 4.2))
-        ax5.plot(trend_df["month"], trend_df["release_count"], color="#6366f1", linewidth=1.8, label="Aylık Indie Çıkış Sayısı")
+        ax5.plot(trend_df["month"], trend_df["release_count"], color="#6366f1", linewidth=1.8, label="Monthly Indie Releases")
         ax5.fill_between(trend_df["month"], trend_df["release_count"], alpha=0.18, color="#6366f1")
         ax5.set_title(
-            f"Aylık Indie Oyun Çıkış Trendi ({selected_genre}) — Toplam {len(trend_df)} Ay | 0 Çıkışlı Ay: {zero_months}"
+            f"Monthly Indie Game Release Trend ({selected_genre}) — {len(trend_df)} Months | Zero-Release Months: {zero_months}"
         )
-        ax5.set_xlabel("Çıkış Ayı (resample('ME'))")
-        ax5.set_ylabel("Yayınlanan Oyun Sayısı")
+        ax5.set_xlabel("Release Month (resample('ME'))")
+        ax5.set_ylabel("Published Games")
         ax5.grid(True, linestyle="--", alpha=0.25)
         ax5.legend(loc="upper left")
         fig5.tight_layout()
@@ -665,19 +682,19 @@ def render_stage_4_dashboard() -> None:
         prev12_avg = float(trend_df["release_count"].iloc[-24:-12].mean()) if len(trend_df) >= 24 else last12_avg
         growth_12m = ((last12_avg - prev12_avg) / max(prev12_avg, 1.0)) * 100.0
         st.info(
-            f"**💡 Veri Hikâyesi & Geliştirici Kararı:** `{selected_genre}` segmentinde son 12 ayın aylık ortalama çıkışı **{last12_avg:,.0f} oyun** "
-            f"(bir önceki 12 aya göre **%{growth_12m:+.1f}**; zirve ay: `{peak_row['month'].strftime('%Y-%m')}` — **{int(peak_row['release_count']):,}** oyun). "
-            f"Kesintisiz aylık seri, Steam'de organik görünürlüğün her yıl zorlaştığını ve çıkış öncesi istek listesi (wishlist) + niş alt tür seçiminin zorunlu hale geldiğini gösteriyor."
+            f"**💡 Data Story & Developer Takeaway:** Over the past 12 months, `{selected_genre}` averaged **{last12_avg:,.0f} Indie releases/month** "
+            f"(**{growth_12m:+.1f}%** vs. the prior 12 months; peak month `{peak_row['month'].strftime('%Y-%m')}` with **{int(peak_row['release_count']):,}** games). "
+            f"This unbroken series highlights intensifying store congestion, making pre-launch wishlist acquisition and niche differentiation essential."
         )
 
     # --- SMART PRICING ENGINE (business_rules.py) ---
     st.markdown("---")
-    st.markdown("### 💰 Akıllı Indie Fiyatlandırma Önerici (`business_rules.py`)")
+    st.markdown("### 💰 Smart Indie Pricing Recommender (`business_rules.py`)")
     pr1, pr2 = st.columns([1.2, 1.2])
     pricing_genre_choices = [g for g in opts["genres"] if g != "Indie"][:20]
     p_def_idx = pricing_genre_choices.index(selected_genre) if selected_genre in pricing_genre_choices else 0
-    pricing_genre = pr1.selectbox("Fiyatlandırılacak Alt Tür", pricing_genre_choices, index=p_def_idx, key="biz_price_genre")
-    target_hours_inp = pr2.number_input("Planlanan Ana Hikaye Süresi (Saat)", min_value=0.5, max_value=120.0, value=8.0, step=0.5, key="biz_price_hours")
+    pricing_genre = pr1.selectbox("Sub-Genre to Price", pricing_genre_choices, index=p_def_idx, key="biz_price_genre")
+    target_hours_inp = pr2.number_input("Planned Main Story Duration (Hours)", min_value=0.5, max_value=120.0, value=8.0, step=0.5, key="biz_price_hours")
     try:
         rec = recommend_indie_pricing(
             genre=pricing_genre,
@@ -686,29 +703,29 @@ def render_stage_4_dashboard() -> None:
             parquet_path=DEFAULT_PARQUET_PATH,
         )
         rc1, rc2, rc3, rc4 = st.columns(4)
-        rc1.metric("Önerilen Liste Fiyatı", f"${rec['recommended_price_usd']:.2f}", f"Beklenen: ${rec['expected_usd_per_hour']:.2f}/saat")
-        rc2.metric("Emsal Medyan Fiyat", f"${rec['peer_median_price']:.2f}", f"IQR: ${rec['peer_iqr_low']:.2f}–${rec['peer_iqr_high']:.2f}")
-        rc3.metric("Emsal Örneklem", f"{rec['peer_count']:,} oyun", rec["cohort_hour_range"])
-        rc4.metric("Değer Konumlandırması", rec["value_verdict"].split("(")[0].strip(), f"Emsal medyan: ${rec['peer_median_usd_per_hour']:.2f}/saat")
+        rc1.metric("Recommended List Price", f"${rec['recommended_price_usd']:.2f}", f"Expected: ${rec['expected_usd_per_hour']:.2f}/hr")
+        rc2.metric("Peer Median Price", f"${rec['peer_median_price']:.2f}", f"IQR: ${rec['peer_iqr_low']:.2f}–${rec['peer_iqr_high']:.2f}")
+        rc3.metric("Peer Sample Size", f"{rec['peer_count']:,} games", rec["cohort_hour_range"])
+        rc4.metric("Value Positioning", rec["value_verdict"].split("(")[0].strip(), f"Peer median: ${rec['peer_median_usd_per_hour']:.2f}/hr")
     except (ValueError, FileNotFoundError, PermissionError) as exc:
-        st.warning(f"Fiyat önerisi hesaplanamadı: {exc}")
+        st.warning(f"Unable to compute pricing recommendation: {exc}")
 
     # --- LIVE ntfy.sh NOTIFICATION PANEL ---
     st.markdown("---")
-    st.markdown("### 🔔 Canlı `ntfy.sh` Rakip & Doygunluk Alarm Paneli")
+    st.markdown("### 🔔 Live `ntfy.sh` Competitor & Saturation Alert Panel")
     st.caption(
-        "Seçili Indie türünde yüksek memnuniyetli (`>= %85` olumlu ve `>= 500` inceleme) rakipleri ve doygunluk eşiği aşımını analiz eder, "
-        "`https://ntfy.sh/<topic>` adresine POST isteği gönderir ve sonucu SQLite `alert_history` tablosuna kaydeder."
+        "Evaluates high-satisfaction competitors (`>= 85%` positive & `>= 500` reviews) and saturation thresholds for the selected Indie genre, "
+        "POSTs an alert to `https://ntfy.sh/<topic>`, and logs the result to SQLite `alert_history`."
     )
     nc1, nc2, nc3 = st.columns([1.4, 1.2, 1.2])
-    ntfy_topic = nc1.text_input("ntfy.sh Topic Adı", value="indie-karar-destek-demo", key="ntfy_topic_inp")
+    ntfy_topic = nc1.text_input("ntfy.sh Topic Name", value="indie-decision-support-demo", key="ntfy_topic_inp")
     alert_genre_choices = [g for g in opts["genres"] if g != "Indie"][:20]
     default_idx = alert_genre_choices.index(selected_genre) if selected_genre in alert_genre_choices else 0
-    alert_genre = nc2.selectbox("Alarm Türü", alert_genre_choices, index=default_idx, key="ntfy_genre_sel")
-    sat_threshold = nc3.number_input("Doygunluk Eşiği (Toplam Indie Oyun)", min_value=100, max_value=100000, value=5000, step=500, key="ntfy_thresh_num")
+    alert_genre = nc2.selectbox("Alert Genre", alert_genre_choices, index=default_idx, key="ntfy_genre_sel")
+    sat_threshold = nc3.number_input("Saturation Threshold (Total Indie Games)", min_value=100, max_value=100000, value=5000, step=500, key="ntfy_thresh_num")
 
-    if st.button("🚀 Seçili Tür İçin ntfy.sh Alarm Testi Gönder", type="primary", key="ntfy_send_btn"):
-        with st.spinner(f"https://ntfy.sh/{ntfy_topic} adresine bildirim gönderiliyor..."):
+    if st.button("🚀 Send Live ntfy.sh Test Alert", type="primary", key="ntfy_send_btn"):
+        with st.spinner(f"Sending push notification to https://ntfy.sh/{ntfy_topic}..."):
             alert_res = evaluate_and_send_alert(
                 topic=ntfy_topic,
                 genre=alert_genre,
@@ -718,20 +735,20 @@ def render_stage_4_dashboard() -> None:
             )
         if alert_res["success"]:
             st.success(
-                f"✅ Bildirim gönderildi! HTTP `{alert_res['status_code']}` | Tetikleyici: `{alert_res['trigger_type']}` | "
+                f"✅ Alert sent! HTTP `{alert_res['status_code']}` | Trigger: `{alert_res['trigger_type']}` | "
                 f"SQLite `alert_history` ID: `{alert_res['alert_id']}`"
             )
         else:
             st.warning(
-                f"⚠️ Bildirim SQLite `alert_history` tablosuna kaydedildi (ID: `{alert_res['alert_id']}`), "
-                f"ancak HTTP gönderimi başarısız oldu: `{alert_res['response_text']}`"
+                f"⚠️ Alert logged to SQLite `alert_history` (ID: `{alert_res['alert_id']}`), "
+                f"but HTTP delivery failed: `{alert_res['response_text']}`"
             )
         st.code(alert_res["message"], language="text")
 
-    st.markdown("##### Son Bildirim Geçmişi (`SQLite: alert_history`)")
+    st.markdown("##### Recent Alert History (`SQLite: alert_history`)")
     hist_df = fetch_alert_history(DEFAULT_DB_PATH, limit=20)
     if hist_df.empty:
-        st.caption("Henüz gönderilmiş bildirim kaydı yok. Yukarıdaki butonla ilk test bildirimini gönderebilirsiniz.")
+        st.caption("No alerts sent yet. Click the button above to send your first live test notification.")
     else:
         st.dataframe(hist_df, width="stretch", height=220)
 
@@ -741,18 +758,35 @@ def render_stage_4_dashboard() -> None:
 # =============================================================================
 hdr_l, hdr_r = st.columns([3.2, 1.2])
 with hdr_l:
-    st.title("🎮 Indie Oyun Fiyatlandırma ve Tür Doygunluğu Karar Destek Sistemi")
+    st.title("🎮 Indie Game Pricing & Genre Saturation Decision Support System")
     st.caption(
-        "Zero-Loop Vektörel Pandas (18 Adım) • Okuma Sınırı Koruması (string ID + na_values) • Tam Karantina Mutabakatı • Seçici Parquet • SQLite • ntfy.sh"
+        "Zero-Loop Vectorized Pandas (18 Steps) • Read-Boundary Protection (string ID + na_values) • Full Quarantine Accounting • Selective Parquet • SQLite • ntfy.sh"
     )
 with hdr_r:
     st.markdown("<div style='height:18px'></div>", unsafe_allow_html=True)
-    single_page_mode = st.toggle("📜 Tek Sayfa Pipeline Akışı", value=False, help="4 aşamayı tek bir kesintisiz sayfada art arda görüntüler (Pipeline Web Sayfası sunum modu).")
+    single_page_mode = st.toggle(
+        "📜 Single-Page Pipeline Flow",
+        value=False,
+        help="Displays all 4 pipeline stages sequentially on a single continuous page (Pipeline Web Page presentation mode).",
+    )
 
-if not DEFAULT_PARQUET_PATH.exists() or not DEFAULT_DB_PATH.exists():
+# Cold-Start Guard: handle missing processed artifacts cleanly with zero tracebacks
+missing_artifacts = [
+    str(p.relative_to(PROJECT_ROOT))
+    for p in (DEFAULT_PARQUET_PATH, DEFAULT_DB_PATH)
+    if not p.exists()
+]
+if missing_artifacts:
     st.error(
-        "İşlenmiş veri dosyaları (`data/processed/indie_games.parquet` / `indie_games.db`) bulunamadı. "
-        "Lütfen önce `python src/pipeline/run_pipeline.py` komutunu çalıştırın."
+        f"Processed data artifact(s) missing: `{', '.join(missing_artifacts)}` "
+        "(`indie_games.db` exceeds GitHub's 100 MB limit and is generated locally)."
+    )
+    st.info(
+        "**Clean Clone Setup Instructions:**\n"
+        "1. Download the raw Steam Games CSV (`games.csv`) and HowLongToBeat CSV (`hltb_dataset.csv`) into `data/raw/` (see `README.md`).\n"
+        "2. Run the end-to-end pipeline:\n"
+        "```bash\npython src/pipeline/run_pipeline.py\n```\n"
+        "3. Refresh this page once `data/processed/indie_games.parquet` and `data/processed/indie_games.db` are created."
     )
     st.stop()
 
@@ -763,11 +797,11 @@ table_counts = meta.get("table_counts", {})
 
 # Always-visible compact End-to-End Pipeline Flow banner
 st.info(
-    f"**🔄 Boru Hattı Akışı:**  "
-    f"① Ham CSV (`{rs.get('raw_steam_rows', 0):,}` Steam + `{rs.get('raw_hltb_rows', 0):,}` HLTB)  ➜  "
-    f"② 18 Adım Vektörel Temizleme (`{rs.get('total_quarantine_rows', 0):,}` Karantina, `assert` {'PASS ✅' if all(assertions.values()) else 'FAIL ❌'})  ➜  "
-    f"③ Parquet (`{meta.get('parquet_file_bytes', 0) / (1024**2):.1f} MiB`) & SQLite (`5 tablo`, `{table_counts.get('games', 0):,}` oyun)  ➜  "
-    f"④ Karar Dashboard'u (`{rs.get('paid_indie_with_main_story', 0):,}` ücretli eşleşen Indie)"
+    f"**🔄 Pipeline Flow:**  "
+    f"① Raw CSV (`{rs.get('raw_steam_rows', 0):,}` Steam + `{rs.get('raw_hltb_rows', 0):,}` HLTB)  ➜  "
+    f"② 18-Step Vectorized Cleaning (`{rs.get('total_quarantine_rows', 0):,}` Quarantined, `assert` {'PASS ✅' if all(assertions.values()) else 'FAIL ❌'})  ➜  "
+    f"③ Parquet (`{meta.get('parquet_file_bytes', 0) / (1024**2):.1f} MiB`) & SQLite (`5 tables`, `{table_counts.get('games', 0):,}` games)  ➜  "
+    f"④ Decision Dashboard (`{rs.get('paid_indie_with_main_story', 0):,}` matched paid Indie games)"
 )
 
 if single_page_mode:
@@ -781,10 +815,10 @@ if single_page_mode:
 else:
     tab1, tab2, tab3, tab4 = st.tabs(
         [
-            "1️⃣ Ham Veri (Raw Data)",
-            "2️⃣ Temizleme & Karantina",
-            "3️⃣ Veritabanı & Parquet",
-            "4️⃣ Geliştirici Karar Dashboard'u",
+            "1️⃣ Raw Data",
+            "2️⃣ Cleaning & Quarantine",
+            "3️⃣ SQLite & Parquet",
+            "4️⃣ Developer Decision Dashboard",
         ]
     )
     with tab1:

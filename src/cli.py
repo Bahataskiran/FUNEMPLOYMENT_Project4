@@ -36,44 +36,44 @@ from src.pipeline.storage import DEFAULT_DB_PATH, DEFAULT_PARQUET_PATH, persist_
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python src/cli.py",
-        description="Indie Oyun Fiyatlandırma ve Tür Doygunluğu Karar Destek Sistemi CLI",
+        description="Indie Game Pricing & Genre Saturation Decision Support System CLI",
     )
-    sub = parser.add_subparsers(dest="command", required=True, help="Çalıştırılacak komut")
+    sub = parser.add_subparsers(dest="command", required=True, help="Command to execute")
 
     # 1. pipeline
-    p_pipe = sub.add_parser("pipeline", help="18 adımlık temizlik, Parquet/SQLite yazımı ve raporu çalıştır")
-    p_pipe.add_argument("--steam-csv", default=str(DEFAULT_STEAM_PATH.relative_to(PROJECT_ROOT)), help="Steam ham CSV yolu")
-    p_pipe.add_argument("--hltb-csv", default=str(DEFAULT_HLTB_PATH.relative_to(PROJECT_ROOT)), help="HLTB ham CSV yolu")
-    p_pipe.add_argument("--parquet", default=str(DEFAULT_PARQUET_PATH.relative_to(PROJECT_ROOT)), help="Çıktı Parquet yolu")
-    p_pipe.add_argument("--db", default=str(DEFAULT_DB_PATH.relative_to(PROJECT_ROOT)), help="Çıktı SQLite DB yolu")
-    p_pipe.add_argument("--report", default=str(DEFAULT_REPORT_PATH.relative_to(PROJECT_ROOT)), help="Çıktı rapor yolu")
+    p_pipe = sub.add_parser("pipeline", help="Run 18-step cleaning, Parquet/SQLite export, and report generation")
+    p_pipe.add_argument("--steam-csv", default=str(DEFAULT_STEAM_PATH.relative_to(PROJECT_ROOT)), help="Path to raw Steam CSV")
+    p_pipe.add_argument("--hltb-csv", default=str(DEFAULT_HLTB_PATH.relative_to(PROJECT_ROOT)), help="Path to raw HLTB CSV")
+    p_pipe.add_argument("--parquet", default=str(DEFAULT_PARQUET_PATH.relative_to(PROJECT_ROOT)), help="Output Parquet file path")
+    p_pipe.add_argument("--db", default=str(DEFAULT_DB_PATH.relative_to(PROJECT_ROOT)), help="Output SQLite DB path")
+    p_pipe.add_argument("--report", default=str(DEFAULT_REPORT_PATH.relative_to(PROJECT_ROOT)), help="Output audit report path")
 
     # 2. price-check
-    p_price = sub.add_parser("price-check", help="Hedef tür ve oynanış süresine göre Indie fiyat önerisi üret")
-    p_price.add_argument("--genre", required=True, help="Hedef Indie alt türü (örn. Action, RPG, Strategy)")
-    p_price.add_argument("--hours", required=True, help="Planlanan ana hikaye süresi (saat, pozitif sayı)")
-    p_price.add_argument("--min-polled", default="3", help="Minimum HLTB oy sayısı (varsayılan: 3)")
-    p_price.add_argument("--parquet", default=str(DEFAULT_PARQUET_PATH.relative_to(PROJECT_ROOT)), help="Parquet dosya yolu")
+    p_price = sub.add_parser("price-check", help="Recommend an Indie Steam list price for a target genre & playtime")
+    p_price.add_argument("--genre", required=True, help="Target Indie sub-genre (e.g., Action, RPG, Strategy)")
+    p_price.add_argument("--hours", required=True, help="Planned main story duration in hours (positive number)")
+    p_price.add_argument("--min-polled", default="3", help="Minimum HLTB polled count (default: 3)")
+    p_price.add_argument("--parquet", default=str(DEFAULT_PARQUET_PATH.relative_to(PROJECT_ROOT)), help="Path to Parquet file")
 
     # 3. saturation
-    p_sat = sub.add_parser("saturation", help="Tür doygunluğu, paydalı başarı oranı ve karar tavsiyesi hesapla")
-    p_sat.add_argument("--genre", required=True, help="İncelenecek Indie alt türü (örn. Strategy, RPG)")
-    p_sat.add_argument("--threshold", default="5000", help="Doygunluk alarm eşiği (varsayılan: 5000)")
-    p_sat.add_argument("--since", default=None, help="Başlangıç çıkış tarihi filtresi (YYYY-AA-GG, opsiyonel)")
-    p_sat.add_argument("--parquet", default=str(DEFAULT_PARQUET_PATH.relative_to(PROJECT_ROOT)), help="Parquet dosya yolu")
+    p_sat = sub.add_parser("saturation", help="Compute genre saturation tier, hit rate, and decision advice")
+    p_sat.add_argument("--genre", required=True, help="Indie sub-genre to evaluate (e.g., Strategy, RPG)")
+    p_sat.add_argument("--threshold", default="5000", help="Saturation alert threshold (default: 5000)")
+    p_sat.add_argument("--since", default=None, help="Optional release start date filter (YYYY-MM-DD)")
+    p_sat.add_argument("--parquet", default=str(DEFAULT_PARQUET_PATH.relative_to(PROJECT_ROOT)), help="Path to Parquet file")
 
     # 4. benchmark
-    p_bench = sub.add_parser("benchmark", help="Ham CSV vs. Tam Parquet vs. Seçici Parquet kıyaslaması")
-    p_bench.add_argument("--steam-csv", default=str(DEFAULT_STEAM_PATH.relative_to(PROJECT_ROOT)), help="Steam ham CSV yolu")
-    p_bench.add_argument("--parquet", default=str(DEFAULT_PARQUET_PATH.relative_to(PROJECT_ROOT)), help="Parquet dosya yolu")
+    p_bench = sub.add_parser("benchmark", help="Benchmark Raw CSV vs. Full Parquet vs. Selective Parquet")
+    p_bench.add_argument("--steam-csv", default=str(DEFAULT_STEAM_PATH.relative_to(PROJECT_ROOT)), help="Path to raw Steam CSV")
+    p_bench.add_argument("--parquet", default=str(DEFAULT_PARQUET_PATH.relative_to(PROJECT_ROOT)), help="Path to Parquet file")
 
     # 5. alert
-    p_alert = sub.add_parser("alert", help="Seçili tür için rakip/doygunluk kontrolü yap ve ntfy.sh bildirimi gönder")
-    p_alert.add_argument("--topic", required=True, help="ntfy.sh topic adı")
-    p_alert.add_argument("--genre", required=True, help="Hedef Indie alt türü")
-    p_alert.add_argument("--threshold", default="5000", help="Doygunluk eşiği (varsayılan: 5000)")
-    p_alert.add_argument("--parquet", default=str(DEFAULT_PARQUET_PATH.relative_to(PROJECT_ROOT)), help="Parquet dosya yolu")
-    p_alert.add_argument("--db", default=str(DEFAULT_DB_PATH.relative_to(PROJECT_ROOT)), help="SQLite DB yolu")
+    p_alert = sub.add_parser("alert", help="Evaluate competitors/saturation and send an ntfy.sh push alert")
+    p_alert.add_argument("--topic", required=True, help="ntfy.sh topic name")
+    p_alert.add_argument("--genre", required=True, help="Target Indie sub-genre")
+    p_alert.add_argument("--threshold", default="5000", help="Saturation threshold (default: 5000)")
+    p_alert.add_argument("--parquet", default=str(DEFAULT_PARQUET_PATH.relative_to(PROJECT_ROOT)), help="Path to Parquet file")
+    p_alert.add_argument("--db", default=str(DEFAULT_DB_PATH.relative_to(PROJECT_ROOT)), help="Path to SQLite DB")
 
     return parser
 
@@ -85,17 +85,17 @@ def _cmd_pipeline(args: argparse.Namespace) -> int:
     db_p = validate_safe_path(args.db, must_exist=False)
     report_p = validate_safe_path(args.report, must_exist=False)
 
-    print("[1/4] 18 adımlık vektörel temizleme hattı çalıştırılıyor...")
+    print("[1/4] Running 18-step vectorized cleaning pipeline...")
     res = run_cleaning_pipeline(steam_path=steam_p, hltb_path=hltb_p)
-    print("[2/4] Parquet ve SQLite katmanları yazılıyor...")
+    print("[2/4] Writing Parquet and SQLite storage layers...")
     storage_info = persist_all(res, parquet_path=parquet_p, db_path=db_p)
-    print("[3/4] CSV vs. Seçici Parquet kıyaslaması ölçülüyor...")
+    print("[3/4] Measuring Raw CSV vs. Selective Parquet benchmark...")
     bench_df = benchmark_csv_vs_parquet(raw_csv_path=steam_p, parquet_path=parquet_p)
-    print("[4/4] CLEANING_REPORT.md üretiliyor...")
+    print("[4/4] Generating CLEANING_REPORT.md...")
     generate_cleaning_report(res, storage_info, benchmark_df=bench_df, report_path=report_p)
 
     print(
-        f"Tamamlandı! Temiz: {res.raw_stats['clean_rows']:,} | Karantina: {res.raw_stats['total_quarantine_rows']:,} | "
+        f"Complete! Clean: {res.raw_stats['clean_rows']:,} | Quarantined: {res.raw_stats['total_quarantine_rows']:,} | "
         f"Assertions: {'PASS' if all(res.assertions.values()) else 'FAIL'}"
     )
     return 0
@@ -110,12 +110,12 @@ def _cmd_price_check(args: argparse.Namespace) -> int:
         min_polled=min_polled,
         parquet_path=args.parquet,
     )
-    print(f"=== Indie Fiyatlandırma Önerisi ({res['genre']} | {res['target_hours']} saat) ===")
-    print(f"Emsal Kümesi        : {res['peer_count']:,} oyun ({res['cohort_hour_range']}, polled >= {res['min_polled']})")
-    print(f"Emsal Medyan / Ort. : ${res['peer_median_price']:.2f} medyan | ${res['peer_mean_price']:.2f} ortalama (IQR: ${res['peer_iqr_low']:.2f}–${res['peer_iqr_high']:.2f})")
-    print(f"Emsal Medyan $/Saat : ${res['peer_median_usd_per_hour']:.2f}/saat")
-    print(f"Önerilen Liste Fiyat: ${res['recommended_price_usd']:.2f} (Beklenen: ${res['expected_usd_per_hour']:.2f}/saat)")
-    print(f"Değer Değerlendirmesi: {res['value_verdict']}")
+    print(f"=== Indie Pricing Recommendation ({res['genre']} | {res['target_hours']} hours) ===")
+    print(f"Peer Cohort         : {res['peer_count']:,} games ({res['cohort_hour_range']}, polled >= {res['min_polled']})")
+    print(f"Peer Median / Mean  : ${res['peer_median_price']:.2f} median | ${res['peer_mean_price']:.2f} mean (IQR: ${res['peer_iqr_low']:.2f}–${res['peer_iqr_high']:.2f})")
+    print(f"Peer Median $/Hour  : ${res['peer_median_usd_per_hour']:.2f}/hour")
+    print(f"Recommended List Px : ${res['recommended_price_usd']:.2f} (Expected: ${res['expected_usd_per_hour']:.2f}/hour)")
+    print(f"Value Verdict       : {res['value_verdict']}")
     return 0
 
 
@@ -127,13 +127,13 @@ def _cmd_saturation(args: argparse.Namespace) -> int:
         since_date=args.since,
         parquet_path=args.parquet,
     )
-    print(f"=== Tür Doygunluğu Analizi ({res['genre']} | Dönem: {res['since_date']}) ===")
-    print(f"Toplam Indie Oyun   : {res['total_games']:,} (Eşik: {res['saturation_threshold']:,} | Aşıldı mı: {'EVET' if res['threshold_exceeded'] else 'HAYIR'})")
-    print(f"Paydalı Başarı Oranı: {res['rate_label']} (>=1000 inceleme & >=%80 olumlu)")
-    print(f"Yüksek Memnuniyetli : {res['high_satisfaction_competitors']:,} rakip (>=500 inceleme & >=%85 olumlu)")
-    print(f"Ücretli Fiyat       : ${res['paid_median_price']:.2f} medyan | ${res['paid_mean_price']:.2f} ortalama")
-    print(f"Doygunluk Seviyesi  : {res['saturation_tier']}")
-    print(f"Karar Tavsiyesi     : {res['decision_advice']}")
+    print(f"=== Genre Saturation Analysis ({res['genre']} | Window: {res['since_date']}) ===")
+    print(f"Total Indie Games   : {res['total_games']:,} (Threshold: {res['saturation_threshold']:,} | Exceeded: {'YES' if res['threshold_exceeded'] else 'NO'})")
+    print(f"Hit Success Rate    : {res['rate_label']} (>=1000 reviews & >=80% positive)")
+    print(f"Top Competitors     : {res['high_satisfaction_competitors']:,} (>=500 reviews & >=85% positive)")
+    print(f"Paid List Price     : ${res['paid_median_price']:.2f} median | ${res['paid_mean_price']:.2f} mean")
+    print(f"Saturation Tier     : {res['saturation_tier']}")
+    print(f"Decision Advice     : {res['decision_advice']}")
     return 0
 
 
@@ -156,11 +156,11 @@ def _cmd_alert(args: argparse.Namespace) -> int:
         parquet_path=parquet_p,
         db_path=db_p,
     )
-    status_label = "BAŞARILI" if res["success"] else "GÖNDERİLEMEDİ (Loglandı)"
-    print(f"[ntfy.sh Alarm] Durum: {status_label} | HTTP: {res['status_code']} | Kayıt ID: {res['alert_id']}")
+    status_label = "SENT" if res["success"] else "FAILED (Logged to SQLite)"
+    print(f"[ntfy.sh Alert] Status: {status_label} | HTTP: {res['status_code']} | Log ID: {res['alert_id']}")
     print(res["message"])
     if not res["success"]:
-        print(f"Detay: {res['response_text']}")
+        print(f"Details: {res['response_text']}")
     return 0
 
 
@@ -177,19 +177,24 @@ def main(argv: list[str] | None = None) -> int:
         }
         return handlers[args.command](args)
     except KeyboardInterrupt:
-        print("\n[İPTAL] İşlem kullanıcı tarafından durduruldu (Ctrl+C).", file=sys.stderr)
+        print("\n[CANCELLED] Operation interrupted by user (Ctrl+C).", file=sys.stderr)
         return 130
     except PermissionError as exc:
-        print(f"[GÜVENLİK HATASI] {exc}", file=sys.stderr)
+        print(f"[SECURITY ERROR] {exc}", file=sys.stderr)
         return 2
     except FileNotFoundError as exc:
-        print(f"[DOSYA HATASI] {exc}", file=sys.stderr)
+        print(
+            f"[FILE ERROR] {exc}\n"
+            "Hint: On a fresh clone, place raw CSVs (`games.csv`, `hltb_dataset.csv`) into `data/raw/` "
+            "and run `python src/pipeline/run_pipeline.py` to generate processed artifacts (see README.md).",
+            file=sys.stderr,
+        )
         return 2
     except ValueError as exc:
-        print(f"[GİRDİ HATASI] {exc}", file=sys.stderr)
+        print(f"[INPUT ERROR] {exc}", file=sys.stderr)
         return 2
     except Exception as exc:
-        print(f"[HATA] İşlem tamamlanamadı: {exc}", file=sys.stderr)
+        print(f"[ERROR] Command failed: {exc}", file=sys.stderr)
         return 1
 
 

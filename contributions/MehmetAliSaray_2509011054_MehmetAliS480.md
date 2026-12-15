@@ -1,43 +1,43 @@
-# Katkı Raporu — Mehmet Ali Saray
+# Contribution Report — Mehmet Ali Saray
 
-- **Ad Soyad:** Mehmet Ali Saray
-- **Öğrenci Numarası:** `2509011054`
-- **GitHub Kullanıcı Adı:** `MehmetAliS480`
-- **Proje Rolü:** Veri Okuma Sınırı, Steam Temizleme Pipeline'ı ve Boru Hattı Orkestrasyonu Sorumlusu
-
----
-
-## 1. Sorumlu Olduğu Modüller ve Dosyalar
-
-- `src/pipeline/cleaner.py` — Adım 1–4, 6–9, 11–13 ve 16 (Steam veri temizleme hattı, fiyat rekonstrüksiyonu, metin kanonikleştirme)
-- `src/pipeline/run_pipeline.py` — Uçtan uca temizleme → depolama → benchmark → rapor orkestratörü (`argparse` + güvenli hata yönetimi)
+- **Full Name:** Mehmet Ali Saray
+- **Student ID:** `2509011054`
+- **GitHub Username:** `MehmetAliS480`
+- **Project Role:** Read-Boundary Protection, Steam Cleaning Pipeline & Orchestration Lead
 
 ---
 
-## 2. Teknik Katkılar ve Uygulanan İşlemler
+## 1. Owned Modules & Files
 
-1. **Okuma Sınırı Koruması ve Kopya Ayrımı (Adım 1):**
-   - `pd.read_csv(..., dtype={"AppID": "string"}, na_values=FAKE_NA_VALUES, keep_default_na=True)` ile `AppID` sütununu dosya okuma sınırında `string` olarak kilitleyip baştaki sıfır/tip kaybını engelledi.
-   - `"-", "—", "N/A", "TBD", "TBA", "None"` gibi sahte boşlukları okuma anında `NaN` yaptı (Steam'de 3 gizli sahte-isimli satır bu sayede yakalandı).
-   - `.duplicated(keep="first")` ve `.duplicated(subset=["app_id"], keep="first")` ile tam satır ve aynı ID tekrarlarını vektörel olarak izole etti.
-2. **Ağır Metin/URL Şişkinliğini Budama & Oyun Dışı Steam Karantinası (Adım 2–4):**
-   - `STEAM_BLOAT_COLS` (`About the game`, `Screenshots`, `Movies`, `Header image`, `Reviews` vb. 9 sütun) düşürülerek Steam RAM kullanımını `545.7 MiB → 101.5 MiB` seviyesine indirdi.
-   - Eksik ID (`steam_missing_id`), eksik/sembol-sadece isim (`steam_missing_name`: 7, `steam_symbol_only_name`: 4) ve oyun dışı katalog kayıtlarını (`Playtest`: 8,141; `Prologue`/Demo/SDK/OST/DLC: 1,047; saf yazılım/video türü: 1,189 — toplam `10,388` satır) silmeden `_build_quarantine_frame()` ile karantinaya aktardı.
-3. **Gerçek Sıfır (`0`) vs. Eksik (`NaN`) ve Liste Fiyatı Rekonstrüksiyonu (Adım 6–9):**
-   - `Metacritic score == 0` (`140,695` oyun), `User score == 0` (`139,221` oyun) ve `Median/Average playtime forever == 0` (`120,393` oyun) kodlamalarını `.mask(..., np.nan)` ile `NaN`'a dönüştürdü; Steam dakikalarını saate çevirdi ve `> 1,000 saat` bot/idle aykırılıklarını (`29` oyun) bayrakladı.
-   - `parse_price_vectorized()` fonksiyonunu regex (`.str.extract`) + `.map()` ile geliştirerek kurtarılamayan fiyatları `0` ile doldurmak yerine karantinaya aldı; `%100` indirimli ama pozitif fiyatlı `2` mantıksal çelişkiyi karantinaya ayırdı ve `Initial price`'ı boş olan `37,961` indirimli oyunun gerçek liste fiyatını (`base_price = round(price / (1 - d/100), 2)`) vektörel olarak geri kazandı.
-   - `base_price > 100.0` (`364` troll/kurumsal kayıt) için `is_price_outlier` bayrağını ve `pd.cut()` ile 8 segmentli `price_band` sütununu oluşturdu.
-4. **Sahiplik Aralıkları, Dil Listeleri, Metin Kanonikleştirme ve Çoklu Sürüm Yönetimi (Adım 11–13, 16):**
-   - `Estimated owners` metin aralıklarını `.str.split(" - ", expand=True)` ile `owners_min`, `owners_max`, `owners_mid` sütunlarına dönüştürdü.
-   - `Supported languages` ve `Full audio languages` Python liste stringlerindeki BBCode/HTML kaçışlarını temizleyip `language_count`, `audio_language_count`, `has_english`, `has_turkish` (`16,551` oyun) özniteliklerini türetti.
-   - `_decode_html_entities_series()` ve `_canonicalize_case_vectorized()` (`value_counts()` + `groupby(casefold).first()` + `.map()`) ile `™®©`, HTML entity, boşluk ve geliştirici/yayıncı büyük-küçük harf çakışmalarını sıfır döngüyle çözdü.
-   - Aynı normalize ada sahip çoklu Steam `AppID` kayıtlarında (`2,407` ek sürüm) en yüksek incelemeli sürümü `is_canonical_edition = True` işaretledi.
-5. **Orkestrasyon (`src/pipeline/run_pipeline.py`):**
-   - `argparse` parametreli boru hattı çalıştırıcısını `validate_safe_path()` ve `KeyboardInterrupt` yakalama korumalarıyla yapılandırdı.
+- `src/pipeline/cleaner.py` — Steps 1–4, 6–9, 11–13, and 16 (Steam cleaning pipeline, list price reconstruction, text canonicalization, and multi-edition tagging)
+- `src/pipeline/run_pipeline.py` — End-to-end cleaning -> storage -> benchmark -> report orchestrator (`argparse` + safe error handling)
 
 ---
 
-## 3. Test ve Doğrulama Katkıları
+## 2. Technical Contributions & Implemented Operations
 
-- `tests/test_pipeline.py` içindeki `parse_price_vectorized` test senaryoları (`$14.99`, `Free`, `-5.00`, `TBA`), `base_price` rekonstrüksiyon doğrulaması (`$5.00 @ %50 → $10.00`), önde sıfırlı `AppID` (`"001234"`) koruması ve `na_values` (`"N/A"`, `"TBD"`, `"—"`) testlerinin doğrulanmasına katkı sağladı.
-- `cleaner.py` içinde sıfır `for` döngüsü / sıfır `iterrows()` / sıfır `.apply()` kuralının AST testiyle (`test_zero_loop_static_ast_check_on_cleaner`) geçmesini sağladı.
+1. **Read-Boundary Protection & Duplicate Isolation (Step 1):**
+   - Locked `AppID` to `string` at file ingestion via `pd.read_csv(..., dtype={"AppID": "string"}, na_values=FAKE_NA_VALUES, keep_default_na=True)` to prevent leading-zero and type loss.
+   - Normalized fake missing tokens (`"-"`, `"—"`, `"N/A"`, `"TBD"`, `"TBA"`, `"None"`) directly to `NaN` on read (catching 3 hidden placeholder-named Steam rows).
+   - Isolated exact row and duplicate `app_id` repeats vectorially via `.duplicated(keep="first")` and `.duplicated(subset=["app_id"], keep="first")`.
+2. **Text/URL Bloat Pruning & Non-Game Steam Quarantine (Steps 2–4):**
+   - Dropped 9 heavy Steam text/URL columns (`STEAM_BLOAT_COLS`: `About the game`, `Screenshots`, `Movies`, `Header image`, `Reviews`, etc.), reducing Steam RAM footprint from `545.7 MiB` to `101.5 MiB`.
+   - Quarantined missing IDs (`steam_missing_id`), missing/symbol-only titles (`steam_missing_name`: 7, `steam_symbol_only_name`: 4), and non-game Steam entries (`Playtest`: 8,141; `Prologue`/Demo/SDK/OST/DLC: 1,047; pure software/video genres: 1,189 — `10,388` rows total) via `_build_quarantine_frame()` without silent drops.
+3. **True Zero (`0`) vs. Missing (`NaN`) Fixes & List Price Reconstruction (Steps 6–9):**
+   - Converted sentinel `0` values in `metacritic_score` (`140,695` games), `user_score` (`139,221` games), and Steam playtime (`120,393` games) to `NaN` via `.mask(..., np.nan)`, converted Steam minutes to hours, and flagged `> 1,000`-hour bot/idle outliers (`29` games).
+   - Built `parse_price_vectorized()` using regex `.str.extract()` + `.map()`; quarantined unparseable prices (never filling missing prices with `0`) and `2` contradictory 100%-discounted rows; reconstructed original list prices (`base_price = round(price / (1 - d/100), 2)`) for `37,961` discounted titles missing `Initial price`.
+   - Flagged `364` extreme/joke prices (`base_price > 100.0`) via `is_price_outlier` and segmented `price_band` with `pd.cut()`.
+4. **Ownership Buckets, Serialized Languages, Text Canonicalization & Multi-Edition Tagging (Steps 11–13, 16):**
+   - Parsed `Estimated owners` range strings via `.str.split(" - ", expand=True)` into numeric `owners_min`, `owners_max`, and `owners_mid`.
+   - Cleaned BBCode/HTML artifacts from serialized Python-list language columns and derived `language_count`, `audio_language_count`, `has_english`, and `has_turkish` (`16,551` titles).
+   - Implemented `_decode_html_entities_series()` and `_canonicalize_case_vectorized()` (`value_counts()` + `groupby(casefold).first()` + `.map()`) to resolve `™®©`, HTML entities, spacing, and developer/publisher casing collisions with zero loops.
+   - Tagged canonical editions (`is_canonical_edition = True`) across `2,407` duplicate-title Steam AppIDs based on highest review volume.
+5. **Pipeline Orchestrator (`src/pipeline/run_pipeline.py`):**
+   - Built the `argparse` CLI runner with `validate_safe_path()` and clean `KeyboardInterrupt` / `FileNotFoundError` handling.
+
+---
+
+## 3. Testing & Verification Contributions
+
+- Contributed and verified `parse_price_vectorized` unit tests (`$14.99`, `Free`, `-5.00`, `TBA`), `base_price` reconstruction (`$5.00` at `50%` off -> `$10.00`), leading-zero `AppID` (`"001234"`) preservation, and `na_values` handling in `tests/test_pipeline.py`.
+- Verified strict Zero-Loop Pandas compliance across `cleaner.py` via `test_zero_loop_static_ast_check_on_cleaner`.

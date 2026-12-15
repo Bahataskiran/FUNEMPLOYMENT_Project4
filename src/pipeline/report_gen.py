@@ -2,15 +2,15 @@
 
 Produces a comprehensive audit report at the project root documenting:
 - Canonical row accounting (`len(raw) == duplicate_count + len(quarantine) + len(clean)`)
-- Left-merge indicator breakdown (`both` vs `left_only`)
-- Parquet vs CSV benchmark table
+- Left-merge indicator breakdown (`both` vs. `left_only`)
+- Parquet vs. CSV benchmark table
 - Quarantine distribution
 - All 18 cleaning steps with:
-  - Problem Neydi?
-  - Neye Yol Açardı?
-  - Vektörel Kod Parçacığı
-  - Etkilenen Gerçek Satır Sayısı
-  - Veri Nüansı
+  - What Was the Problem?
+  - What Would It Break?
+  - Vectorized Code Snippet
+  - Actual Rows Affected
+  - Data Nuance
 """
 
 from __future__ import annotations
@@ -60,104 +60,104 @@ def generate_cleaning_report(
     )
 
     lines: list[str] = []
-    lines.append("# Veri Temizleme ve Kalite Denetim Raporu (`CLEANING_REPORT.md`)")
+    lines.append("# Data Cleaning & Quality Audit Report (`CLEANING_REPORT.md`)")
     lines.append("")
     lines.append(
-        f"> **Proje:** Indie Oyun Fiyatlandırma ve Tür Doygunluğu Karar Destek Sistemi  \n"
-        f"> **Üretim Zamanı (UTC):** `{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}`  \n"
-        f"> **Mühendislik İlkeleri:** Sıfır Döngü (`Zero-Loop Pandas`), Okuma Sınırı Koruması (`dtype='string'` + `na_values`), Tam Kopya/Karantina Satır Mutabakatı (`len(raw) == duplicate + quarantine + clean`), Doğrulanmış `left` Merge (`indicator=True`)."
+        f"> **Project:** Indie Game Pricing & Genre Saturation Decision Support System  \n"
+        f"> **Generated (UTC):** `{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}`  \n"
+        f"> **Engineering Principles:** Zero-Loop Vectorized Pandas, Read-Boundary Protection (`dtype='string'` + `na_values`), Full Duplicate/Quarantine Row Accounting (`len(raw) == duplicate + quarantine + clean`), Validated `left` Merge (`indicator=True`)."
     )
     lines.append("")
 
     # Section 1: Executive Summary & Row Accounting
-    lines.append("## 1. Satır Mutabakatı ve Doğrulama Özeti (`assert`)")
+    lines.append("## 1. Row Accounting & Assertion Verification Summary")
     lines.append("")
-    lines.append("| Veri Seti / Metrik | Ham Kayıt | Kopya (`.duplicated`) | Karantina | Temiz / Tekil | Mutabakat Denklemi |")
+    lines.append("| Dataset / Table | Raw Rows | Duplicates (`.duplicated`) | Quarantined | Clean / Unique | Reconciliation Formula |")
     lines.append("|---|---:|---:|---:|---:|:---:|")
     lines.append(
         f"| **Steam (`games.csv`)** | {rs['raw_steam_rows']:,} | {s_dup:,} | {rs['steam_quarantine_rows']:,} | {rs['clean_rows']:,} | "
-        f"`{rs['raw_steam_rows']:,} == {s_dup:,} + {rs['steam_quarantine_rows']:,} + {rs['clean_rows']:,}` ✅ |"
+        f"`{rs['raw_steam_rows']:,} == {s_dup:,} + {rs['steam_quarantine_rows']:,} + {rs['clean_rows']:,}` PASS |"
     )
     lines.append(
         f"| **HLTB (`hltb_dataset.csv`)** | {rs['raw_hltb_rows']:,} | {h_dup:,} | {rs['hltb_quarantine_rows']:,} | {rs['hltb_unique_rows']:,} | "
-        f"`{rs['raw_hltb_rows']:,} == {h_dup:,} + {rs['hltb_quarantine_rows']:,} + {rs['hltb_unique_rows']:,}` ✅ |"
+        f"`{rs['raw_hltb_rows']:,} == {h_dup:,} + {rs['hltb_quarantine_rows']:,} + {rs['hltb_unique_rows']:,}` PASS |"
     )
     lines.append(
-        f"| **Birleştirilmiş Ana Tablo (`games`)** | — | 0 | Toplam: {rs['total_quarantine_rows']:,} | {rs['clean_rows']:,} ({rs['clean_cols']} sütun) | "
-        f"`app_id.is_unique` & `string` ✅ |"
+        f"| **Merged Master Table (`games`)** | — | 0 | Total: {rs['total_quarantine_rows']:,} | {rs['clean_rows']:,} ({rs['clean_cols']} cols) | "
+        f"`app_id.is_unique` & `string` PASS |"
     )
     lines.append("")
 
     # Merge Indicator Breakdown
-    lines.append("### Tablo Birleştirme Özeti (`merge(..., how='left', indicator=True)`)")
+    lines.append("### Table Merge Breakdown (`merge(..., how='left', indicator=True)`)")
     lines.append("")
-    lines.append("| `_merge` Durumu | Satır Sayısı | Oran (%) | Anlamı |")
+    lines.append("| `_merge` Status | Row Count | Share (%) | Meaning |")
     lines.append("|---|---:|---:|---|")
-    lines.append(f"| `both` | **{merge_both:,}** | %{both_pct:.2f} | Steam oyunu HLTB bitirme süresiyle eşleşti (Indie: **{rs['matched_indie_rows']:,}**, Ücretli Indie + `main_story`: **{rs['paid_indie_with_main_story']:,}**) |")
-    lines.append(f"| `left_only` | **{merge_left_only:,}** | %{left_only_pct:.2f} | HLTB'de kaydı olmayan Steam oyunları — `how='left'` sayesinde **hiçbir oyun kaybolmadı** (HLTB ölçümleri `NaN` korundu) |")
-    lines.append(f"| **Toplam (`clean_rows`)** | **{rs['clean_rows']:,}** | %100.00 | `both + left_only == len(clean)` ✅ |")
+    lines.append(f"| `both` | **{merge_both:,}** | {both_pct:.2f}% | Steam title matched an HLTB completion record (Indie: **{rs['matched_indie_rows']:,}**, Paid Indie + `main_story`: **{rs['paid_indie_with_main_story']:,}**) |")
+    lines.append(f"| `left_only` | **{merge_left_only:,}** | {left_only_pct:.2f}% | Steam titles without an HLTB entry — preserved by `how='left'` with **zero dropped games** (HLTB measurements kept as `NaN`) |")
+    lines.append(f"| **Total (`clean_rows`)** | **{rs['clean_rows']:,}** | 100.00% | `both + left_only == len(clean)` PASS |")
     lines.append("")
 
-    lines.append("### Temel Veri Kalitesi, Tarih (`NaT`) & Depolama Göstergeleri")
+    lines.append("### Data Quality, Date (`NaT`) & Storage Highlights")
     lines.append("")
-    lines.append(f"- **Tarih (`NaT`) Kontrolü:** Steam geçersiz/imkânsız tarih (`NaT`): `{rs.get('steam_nat_dates', 0):,}` | HLTB tam gün parse edilemeyen tarih (`NaT`): `{rs.get('hltb_nat_dates', 0):,}` (geçerli yıl bilgisi `hltb_release_year` içinde korundu)")
-    lines.append(f"- **Bilinmeyen Süre Birimi Kontrolü:** Steam `{rs.get('steam_unknown_units', 0):,}` | HLTB `{rs.get('hltb_unknown_units', 0):,}` (bilinmeyen birimler tahmin edilmez, `NaN` bırakılır)")
-    lines.append(f"- **Disk Boyutu Kazanımı:** Ham `games.csv` `{csv_mb:.2f} MiB` (+ `hltb_dataset.csv` `{hltb_mb:.2f} MiB`) → `indie_games.parquet` **`{pq_mb:.2f} MiB`** (**`%{disk_reduction:.1f}`** küçülme), `indie_games.db` `{db_mb:.2f} MiB`")
-    lines.append(f"- **RAM Boyutu Kazanımı:** Ham Steam DataFrame `{rs['raw_steam_mem_mb']:.2f} MiB` → Temiz Birleştirilmiş DataFrame **`{rs['clean_mem_mb']:.2f} MiB`** (**`%{ram_reduction:.1f}`** bellek tasarrufu)")
+    lines.append(f"- **Date (`NaT`) Validation:** Steam invalid/unparseable dates (`NaT`): `{rs.get('steam_nat_dates', 0):,}` | HLTB non-full-day dates (`NaT`): `{rs.get('hltb_nat_dates', 0):,}` (valid years preserved in `hltb_release_year`)")
+    lines.append(f"- **Unknown Duration Units:** Steam `{rs.get('steam_unknown_units', 0):,}` | HLTB `{rs.get('hltb_unknown_units', 0):,}` (unknown units are never guessed and remain `NaN`)")
+    lines.append(f"- **Disk Compression Win:** Raw `games.csv` `{csv_mb:.2f} MiB` (+ `hltb_dataset.csv` `{hltb_mb:.2f} MiB`) -> `indie_games.parquet` **`{pq_mb:.2f} MiB`** (**`{disk_reduction:.1f}%`** reduction), `indie_games.db` `{db_mb:.2f} MiB`")
+    lines.append(f"- **RAM Reduction Win:** Raw Steam DataFrame `{rs['raw_steam_mem_mb']:.2f} MiB` -> Clean Merged DataFrame **`{rs['clean_mem_mb']:.2f} MiB`** (**`{ram_reduction:.1f}%`** memory saved)")
     lines.append(
-        f"- **SQLite Tablo Satır Sayıları:** `games` ({tc['games']:,}), `game_genres` ({tc['game_genres']:,}), "
+        f"- **SQLite Table Row Counts:** `games` ({tc['games']:,}), `game_genres` ({tc['game_genres']:,}), "
         f"`quarantine_records` ({tc['quarantine_records']:,}), `cleaning_audit_log` ({tc['cleaning_audit_log']:,}), "
         f"`alert_history` ({tc['alert_history']:,})"
     )
     lines.append("")
 
     # Assertions table
-    lines.append("### Otomatik `assert` Doğrulama Sonuçları")
+    lines.append("### Automated `assert` Verification Results")
     lines.append("")
-    lines.append("| Kontrol Kuralı | Durum |")
+    lines.append("| Assertion Rule | Status |")
     lines.append("|---|:---:|")
     for k, v in result.assertions.items():
-        lines.append(f"| `{k}` | {'✅ PASS' if v else '❌ FAIL'} |")
+        lines.append(f"| `{k}` | {'PASS' if v else 'FAIL'} |")
     lines.append("")
 
     # Parquet Benchmark Table
     if benchmark_df is not None and not benchmark_df.empty:
-        lines.append("## 2. Parquet Bonusu: Okuma Hızı ve Bellek Kıyaslaması")
+        lines.append("## 2. Parquet Bonus: Read Latency & Memory Benchmark")
         lines.append("")
-        lines.append("| Okuma Modu | Disk (MiB) | Okunan Satır | Okunan Sütun | Süre (ms) | RAM (MiB) | Hızlanma | RAM Tasarrufu |")
+        lines.append("| Read Mode | Disk (MiB) | Rows Loaded | Cols Loaded | Latency (ms) | RAM (MiB) | Speedup | RAM Saved |")
         lines.append("|---|---:|---:|---:|---:|---:|---:|---:|")
         for row in benchmark_df.to_dict("records"):
             lines.append(
                 f"| {row['mode']} | {row['disk_mb']:.2f} | {row['rows_loaded']:,} | {row['cols_loaded']} | "
-                f"**{row['read_time_ms']:.1f} ms** | **{row['memory_mb']:.2f} MiB** | {row['speedup_vs_csv']}x | %{row['ram_reduction_pct']:.1f} |"
+                f"**{row['read_time_ms']:.1f} ms** | **{row['memory_mb']:.2f} MiB** | {row['speedup_vs_csv']}x | {row['ram_reduction_pct']:.1f}% |"
             )
         lines.append("")
 
     # Quarantine Distribution
-    lines.append("## 3. Karantina Sebepleri Dağılımı (`quarantine_records`)")
+    lines.append("## 3. Quarantine Reason Distribution (`quarantine_records`)")
     lines.append("")
-    lines.append("| Kaynak | Adım | Karantina Sebebi (`quarantine_reason`) | Satır Sayısı |")
+    lines.append("| Source | Step | Quarantine Reason (`quarantine_reason`) | Row Count |")
     lines.append("|---|---:|---|---:|")
     for row in q_breakdown.to_dict("records"):
         lines.append(
-            f"| `{row['source_dataset']}` | Adım {row['quarantine_step']} | `{row['quarantine_reason']}` | **{row['row_count']:,}** |"
+            f"| `{row['source_dataset']}` | Step {row['quarantine_step']} | `{row['quarantine_reason']}` | **{row['row_count']:,}** |"
         )
     lines.append("")
 
     # Detailed 18 Steps
-    lines.append("## 4. 18 Adımlık Gerçek Veri Temizleme Günlüğü (`cleaning_audit_log`)")
+    lines.append("## 4. 18-Step Vectorized Data Cleaning Audit Log (`cleaning_audit_log`)")
     lines.append("")
     for row in result.audit_log_df.to_dict("records"):
-        lines.append(f"### Adım {row['step_no']}: {row['step_name']} (`{row['dataset']}`)")
+        lines.append(f"### Step {row['step_no']}: {row['step_name']} (`{row['dataset']}`)")
         lines.append("")
-        lines.append(f"- **Problem Neydi?** {row['problem']}")
-        lines.append(f"- **Neye Yol Açardı?** {row['impact']}")
+        lines.append(f"- **What Was the Problem?** {row['problem']}")
+        lines.append(f"- **What Would It Break?** {row['impact']}")
         lines.append(
-            f"- **Etkilenen Gerçek Satır Sayısı:** **`{row['rows_affected']:,}`** "
-            f"(Giriş: `{row['rows_in']:,}` → Çıkış: `{row['rows_out']:,}` | Karantina: `{row['rows_quarantined']:,}`)"
+            f"- **Actual Rows Affected:** **`{row['rows_affected']:,}`** "
+            f"(In: `{row['rows_in']:,}` -> Out: `{row['rows_out']:,}` | Quarantined: `{row['rows_quarantined']:,}`)"
         )
-        lines.append(f"- **Veri Nüansı:** {row['data_nuance']}")
-        lines.append("- **Vektörel Kod Parçacığı:**")
+        lines.append(f"- **Data Nuance:** {row['data_nuance']}")
+        lines.append("- **Vectorized Code Snippet:**")
         lines.append("")
         lines.append("```python")
         lines.append(str(row["vectorized_code"]))

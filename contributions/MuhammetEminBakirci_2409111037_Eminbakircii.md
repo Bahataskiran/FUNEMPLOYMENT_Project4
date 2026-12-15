@@ -1,38 +1,38 @@
-# Katkı Raporu — Muhammet Emin Bakırcı
+# Contribution Report — Muhammet Emin Bakırcı
 
-- **Ad Soyad:** Muhammet Emin Bakırcı
-- **Öğrenci Numarası:** `2409111037`
-- **GitHub Kullanıcı Adı:** `Eminbakircii`
-- **Proje Rolü:** SQLite Veritabanı Mimarisi, Alan İş Kuralları (Business Logic) ve `ntfy.sh` Bildirim Sistemi Sorumlusu
-
----
-
-## 1. Sorumlu Olduğu Modüller ve Dosyalar
-
-- `src/pipeline/storage.py` — Parquet yazımı (`pyarrow`, `index=False`), 5 tablolu SQLite veritabanı (`data/processed/indie_games.db`) ve `pipeline_meta.json` yönetimi
-- `src/analytics/business_rules.py` — Indie fiyatlandırma öneri motoru, tür doygunluğu derecelendirmesi, değer analizi ve girdi/yol doğrulama kuralları
-- `src/notifications/notifier.py` — Canlı `ntfy.sh` push bildirim gönderimi ve SQLite `alert_history` kalıcılığı
-
---- 
-
-## 2. Teknik Katkılar ve Uygulanan İşlemler
-
-1. **Parquet ve İlişkisel SQLite Depolama Katmanı (`src/pipeline/storage.py`):**
-   - `save_parquet()` ile temizlenmiş `144,979 × 78` tabloyu `engine="pyarrow", index=False, compression="snappy"` ayarlarıyla `data/processed/indie_games.parquet` (`19.96 MiB`) olarak kaydetti ve `app_id` sütununun `string` tipini korudu.
-   - `build_game_genres_table()` fonksiyonunda virgülle ayrılmış türleri vektörel `.str.split(",").explode()` ile normalleştirerek `417,913` satırlık `game_genres` ilişki tablosunu üretti.
-   - `save_sqlite()` içinde 5 zorunlu SQLite tablosunu (`games`, `game_genres`, `quarantine_records`, `cleaning_audit_log`, `alert_history`) `app_id TEXT` şeması ve 5 performans indeksiyle (`idx_games_app_id`, `idx_games_indie_price`, `idx_game_genres_genre`, `idx_game_genres_app_id`, `idx_quarantine_reason`) oluşturdu; yeniden çalıştırmalarda mevcut `alert_history` geçmişini korudu.
-   - `save_metadata()` ile ham istatistikleri, `assert` durumlarını ve dosya boyutlarını `data/processed/pipeline_meta.json` dosyasına yazdı.
-2. **Merkezi İş Kuralları ve Karar Motoru (`src/analytics/business_rules.py`):**
-   - `recommend_indie_pricing()` ile hedef tür ve oynanış süresine (`target_hours`) göre `±%50` süre bandındaki emsal Indie oyunlardan medyan fiyat, IQR (`Q25–Q75`) ve medyan `$/saat` değerini hesaplayıp psikolojik Steam fiyat basamaklarına (`$4.99`, `$9.99`, `$14.99`, `$19.99` vb.) oturtan `snap_to_psychological_price()` kuralını geliştirdi.
-   - `evaluate_genre_saturation_decision()` ile seçili tür ve opsiyonel başlangıç tarihine (`--since YYYY-AA-GG`) göre paydalı hit başarı oranını (`>= 1000` inceleme ve `>= %80` olumlu), yüksek memnuniyetli rakipleri (`>= 500` inceleme ve `>= %85` olumlu) ve 4 kademeli doygunluk derecesini (`Düşük / Orta / Yüksek / Aşırı Doygun`) hesaplayan iş kuralını yazdı.
-   - `validate_safe_path()`, `validate_positive_number()`, `validate_positive_int()` ve `validate_iso_date()` doğrulayıcılarını tanımladı.
-3. **Gerçek Bildirim Kanalı ve Hata Toleransı (`src/notifications/notifier.py`):**
-   - `evaluate_and_send_alert()` fonksiyonuyla seçili türdeki yüksek memnuniyetli rakipleri ve doygunluk eşiği aşımını analiz ederek `https://ntfy.sh/<topic>` adresine UTF-8 `POST` bildirimi (`Title`, `Priority`, `Tags` başlıklarıyla) gönderdi.
-   - İnternet kesintisi veya servis hatasında (`requests.RequestException`) programın çökmesini engelleyip sonucu ve hata özetini `_log_alert_to_sqlite()` ile `alert_history` tablosuna kaydetti; `fetch_alert_history()` ile geçmişi dashboard'a bağladı.
+- **Full Name:** Muhammet Emin Bakırcı
+- **Student ID:** `2409111037`
+- **GitHub Username:** `Eminbakircii`
+- **Project Role:** SQLite Warehouse Architecture, Domain Business Logic & `ntfy.sh` Notification Lead
 
 ---
 
-## 3. Test ve Doğrulama Katkıları
+## 1. Owned Modules & Files
 
-- `tests/test_pipeline.py` içindeki `test_sqlite_five_tables_and_id_type` (5 tablo varlığı, `games.app_id` tipinin `TEXT` olması, `game_genres > games` satır kontrolü) ve `test_notifier_evaluates_and_logs_to_sqlite` (mock `requests.post` + SQLite `alert_history` yazım doğrulaması) testlerini kurguladı.
-- İş kuralları fonksiyonlarının hem `src/cli.py` hem `app.py` içinde tutarlı sonuç ürettiğini doğruladı.
+- `src/pipeline/storage.py` — Parquet export (`pyarrow`, `index=False`), 5-table SQLite warehouse (`data/processed/indie_games.db`), and `pipeline_meta.json` persistence
+- `src/analytics/business_rules.py` — Indie pricing recommendation engine, genre saturation tiering, value scoring, and path/input validators
+- `src/notifications/notifier.py` — Live `ntfy.sh` push notification integration and SQLite `alert_history` persistence
+
+---
+
+## 2. Technical Contributions & Implemented Operations
+
+1. **Parquet & Relational SQLite Storage Layer (`src/pipeline/storage.py`):**
+   - Implemented `save_parquet()` writing the cleaned `144,979 x 78` table with `engine="pyarrow", index=False, compression="snappy"` (`19.96 MiB`) while preserving `app_id` as `string`.
+   - Built `build_game_genres_table()` using vectorized `.str.split(",").explode()` to materialize the normalized `417,913`-row `game_genres` table.
+   - Created all 5 required SQLite tables (`games`, `game_genres`, `quarantine_records`, `cleaning_audit_log`, `alert_history`) with `app_id TEXT` typing and 5 analytical indexes (`idx_games_app_id`, `idx_games_indie_price`, `idx_game_genres_genre`, `idx_game_genres_app_id`, `idx_quarantine_reason`), preserving prior `alert_history` records across pipeline runs.
+   - Implemented `save_metadata()` to export summary statistics, assertions, and file sizes to `data/processed/pipeline_meta.json`.
+2. **Centralized Business Logic & Decision Rules (`src/analytics/business_rules.py`):**
+   - Built `recommend_indie_pricing()` to benchmark duration-matched (`+/- 50%`) Indie peers by median price, IQR (`Q25–Q75`), and median `$/hour`, snapping blended recommendations to standard psychological `.99` Steam price tiers via `snap_to_psychological_price()`.
+   - Built `evaluate_genre_saturation_decision()` to compute denominator-labeled hit rates (`>= 1,000` reviews & `>= 80%` positive), high-satisfaction competitors (`>= 500` reviews & `>= 85%` positive), optional `--since YYYY-MM-DD` filtering, and 4 saturation tiers (`Low / Moderate / High / Oversaturated`) with actionable developer advice.
+   - Implemented reusable security and input validators: `validate_safe_path()`, `validate_positive_number()`, `validate_positive_int()`, and `validate_iso_date()`.
+3. **Real Push Notification Channel & Fault Tolerance (`src/notifications/notifier.py`):**
+   - Developed `evaluate_and_send_alert()` to analyze genre competitors/saturation and send UTF-8 `POST` push alerts to `https://ntfy.sh/<topic>` with structured `Title`, `Priority`, and `Tags` headers.
+   - Added graceful error handling for `requests.RequestException` so offline/service failures never crash the CLI or dashboard, logging every attempt into SQLite `alert_history` via `_log_alert_to_sqlite()` and exposing history via `fetch_alert_history()`.
+
+---
+
+## 3. Testing & Verification Contributions
+
+- Designed and verified `test_sqlite_five_tables_and_id_type` (5 tables, `TEXT` `app_id`, exploded `game_genres` cardinality), `test_business_rules_pricing_and_saturation`, and `test_notifier_evaluates_and_logs_to_sqlite` (mocked `requests.post` + SQLite `alert_history` write verification).
+- Confirmed consistent business-rule outputs across both `src/cli.py` and `app.py`.
