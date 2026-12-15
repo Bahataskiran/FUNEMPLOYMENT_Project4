@@ -13,7 +13,7 @@
 - `src/analytics/business_rules.py` — Indie fiyatlandırma öneri motoru, tür doygunluğu derecelendirmesi, değer analizi ve girdi/yol doğrulama kuralları
 - `src/notifications/notifier.py` — Canlı `ntfy.sh` push bildirim gönderimi ve SQLite `alert_history` kalıcılığı
 
----
+--- 
 
 ## 2. Teknik Katkılar ve Uygulanan İşlemler
 
