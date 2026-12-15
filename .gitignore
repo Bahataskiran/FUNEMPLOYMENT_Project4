@@ -1,0 +1,17 @@
+# Python caches & environments
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# Local presentation / scratch notes (kept out of repo hygiene)
+PRESENTATION_NOTES.md
+
+# OS / IDE artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
